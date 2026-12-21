@@ -130,12 +130,9 @@ modules:
       name: Get completion percentage
       function: action-completion-fn
       actionVerb: GET
-      description: Returns how complete a Jira work item or a whole project is, as a
-        percentage with a breakdown. For a work item - the share of its child items
-        (up to 3 levels) that are done, and its CoOwn team progress. For a project -
-        the share of top-level work items done, the share of all work items done,
-        and the average CoOwn progress of items with a team. Give either a work item
-        key or a project key.
+      description: Returns how complete a Jira work item or project is, as a percentage
+        with a breakdown - child items done and CoOwn team progress for an item;
+        top-level and all items done and average CoOwn progress for a project.
       inputs:
         issueKey:
           title: Work item key
@@ -153,10 +150,9 @@ modules:
       function: action-done-log-fn
       actionVerb: GET
       description: Returns who completed or reopened Jira work items, when, from which
-        status to which, and how (manually, in bulk, with its parent, by an admin
-        force close, or by an app or automation). Give a work item key for that
-        item's history, or a project key for the latest entries of the project.
-        Use it to answer "who closed ABC-12?".
+        status to which, and how (manual, bulk, with its parent, admin force close,
+        or automation). Give a work item key or a project key. Answers "who closed
+        ABC-12?".
       inputs:
         issueKey:
           title: Work item key
