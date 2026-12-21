@@ -60,6 +60,7 @@ async function handle(as, path, init = {}) {
     if (as !== 'app') return response(403, { errorMessages: ['must be asked as the app'] });
     if (permission === 'ADMINISTER_PROJECTS' || permission === 'ADMINISTER') {
       if (world.adminLookupFails) return response(500, {});
+      if (permission === 'ADMINISTER' && world.globalSearchFails) return response(400, { errorMessages: ['global permission not supported'] });
       const holders = permission === 'ADMINISTER' ? world.jiraAdmins : url.searchParams.get('projectKey') === PROJECT.key ? world.projectAdmins : [];
       return response(200, holders.includes(accountId) ? [{ accountId, active: true }] : []);
     }
@@ -91,7 +92,12 @@ async function handle(as, path, init = {}) {
       { id: NOTE, name: 'Mini note', schema: { custom: 'ari:cloud:ecosystem::extension/app/env-dev/static/coown-mini-note' } },
     ]);
   }
-  if (p === '/rest/api/3/user') return response(200, { displayName: url.searchParams.get('accountId').toUpperCase() });
+  if (p === '/rest/api/3/user') {
+    const id = url.searchParams.get('accountId');
+    const user = { accountId: id, displayName: id.toUpperCase(), accountType: id === 'coown-app' ? 'app' : 'atlassian', active: true };
+    if (url.searchParams.get('expand') === 'groups') user.groups = { items: (world.groups[id] || []).map((name) => ({ name })) };
+    return response(200, user);
+  }
 
   const m = p.match(/^\/rest\/api\/3\/issue\/([^/]+)(\/\w+)?$/);
   const issue = m && [...world.issues.values()].find((i) => i.id === m[1] || i.key === m[1]);
@@ -194,7 +200,7 @@ beforeEach(() => {
   world = {
     issues: new Map(), calls: [], searches: [], comments: [], closed: [], pageSize: 100,
     admin: true, jiraAdmin: false, noRank: false, fieldsFail: false, granted: { alice: {} }, lookupFails: {},
-    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [],
+    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [], groups: {}, globalSearchFails: false,
   };
   addIssue('10001', { status: DONE });
   addIssue('10002', { parent: '10001' });
@@ -503,4 +509,39 @@ test('the admin force close setting can be changed on its own', async () => {
   const saved = await page('setSettings', { adminForceClose: false });
   assert.deepEqual(saved.data.settings, { cascadeDone: true, adminForceClose: false });
   assert.equal((await page('setSettings', { adminForceClose: 'no' })).code, 'BAD_INPUT');
+});
+
+// ---------- Regression (2.5.1): the app's own admin rights must not open the lock ----------
+test('a non-admin cascade keeps the lock even though the app account itself is an admin', async () => {
+  world.projectAdmins = ['coown-app'];
+  world.jiraAdmins = ['coown-app'];
+  world.groups['coown-app'] = ['atlassian-addons-admin', 'site-admins'];
+  store.set('team:10002', soloTeam('bob', 40));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-3']);
+  assert.equal(world.issues.get('10002').status, TODO);
+  assert.deepEqual(await auditActions('10002'), [], 'no forced close recorded for the app');
+  assert.doesNotMatch(flat(world.comments[0].doc), /admin force close/);
+});
+
+test('a Jira admin found only through the admin group force closes, with the force wording', async () => {
+  world.globalSearchFails = true;
+  world.groups.alice = ['site-admins'];
+  store.set('team:10002', soloTeam('bob', 0));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2', 'DEMO-3']);
+  const text = flat(world.comments[0].doc);
+  assert.match(text, /Closed by project admin ALICE \(admin force close\)/);
+  assert.match(text, /DEMO-2 \(BOB\)/);
+  const child = await readAudit('10002');
+  assert.equal(child.entries[0].action, 'admin_force_close');
+  assert.equal(child.entries[0].actor, 'alice');
+});
+
+test('the validator never treats the app account as an admin closing an item', async () => {
+  world.projectAdmins = ['coown-app'];
+  world.groups['coown-app'] = ['site-admins'];
+  store.set('team:10001', soloTeam('bob', 30));
+  const verdict = await index.validateCompletion({ issue: { id: '10001', key: 'DEMO-1' }, user: { accountId: 'coown-app' } });
+  assert.equal(verdict.result, false);
 });

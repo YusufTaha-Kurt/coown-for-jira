@@ -223,20 +223,48 @@ export async function userCanTransition(issueKey, accountId) {
   return Array.isArray(users) && users.some((u) => u.accountId === accountId && u.active !== false);
 }
 
+/** Default Atlassian Cloud groups that hold "Administer Jira". */
+const ADMIN_GROUP = /^(site-admins|administrators|jira-administrators|org-admins)$|^jira-admins(-|$)/i;
+
 /**
- * Whether someone else is a project admin (Administer Projects on the project) or a Jira admin.
+ * Whether a person is a project admin (Administer Projects on the project) or a Jira admin.
  * Asked as the app, for a trigger or validator that runs without that person's session.
+ *
+ * Only real people count. The app's own account usually holds admin rights, and the cascade
+ * transitions children as the app, so an app account must never pass this check.
+ * Throws when Jira answered none of the questions.
  */
 export async function userIsProjectAdmin(projectKey, accountId) {
+  const userRes = await api
+    .asApp()
+    .requestJira(route`/rest/api/3/user?accountId=${accountId}&expand=${'groups'}`, { headers: JSON_HEADERS });
+  const user = await json(userRes, 'Reading a user');
+  if (!isActivePerson(user)) return false;
+
   const holds = async (query) => {
     const res = await api.asApp().requestJira(query, { headers: JSON_HEADERS });
     const users = await json(res, 'Checking who administers the project');
     return Array.isArray(users) && users.some((u) => u.accountId === accountId && u.active !== false);
   };
-  if (await holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER_PROJECTS'}&projectKey=${projectKey}&maxResults=${50}`)) {
-    return true;
+  const checks = [
+    () => holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER_PROJECTS'}&projectKey=${projectKey}&maxResults=${50}`),
+    () => holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER'}&projectKey=${projectKey}&maxResults=${50}`),
+  ];
+  let answered = 0;
+  for (const check of checks) {
+    try {
+      if (await check()) return true;
+      answered += 1;
+    } catch (e) {
+      console.warn('CoOwn admin check: Jira did not answer', e.message);
+    }
   }
-  return holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER'}&maxResults=${50}`);
+  // A Jira admin often holds no project permission, and the permission search does not always
+  // evaluate global permissions, so the default admin groups count too.
+  const groups = user.groups?.items || [];
+  if (groups.some((g) => ADMIN_GROUP.test(String(g.name || '')))) return true;
+  if (!answered && !user.groups) throw new JiraError(503, 'Could not check who administers the project');
+  return false;
 }
 
 export async function getTransitions(issueId) {

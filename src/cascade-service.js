@@ -81,7 +81,9 @@ async function forceCloseOne(item, statusName, actorId, parentKey) {
 
 async function isForce(parent, settings, actorId) {
   if (!settings.adminForceClose) return false;
-  return (await ask(() => jira.userIsProjectAdmin(parent.fields.project.key, actorId))) === true;
+  const admin = await ask(() => jira.userIsProjectAdmin(parent.fields.project.key, actorId));
+  console.log(`CoOwn cascade ${parent.key}: admin force close ${admin === true ? 'on' : 'off'} (admin check: ${admin})`);
+  return admin === true;
 }
 
 export async function cascadeDone({ issueId, actorId }) {

@@ -19,7 +19,7 @@ Proje klasöründe (`coown/`):
 
 ```bash
 npm install
-npm test               # 95 test geçmeli
+npm test               # 98 test geçmeli
 forge register         # isim: CoOwn for Jira  → manifest.yml'deki app id güncellenir
 forge deploy           # development ortamına yükler
 forge install          # Ürün: Jira, site: coown-demo.atlassian.net
