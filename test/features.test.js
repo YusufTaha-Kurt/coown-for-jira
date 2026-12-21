@@ -43,11 +43,16 @@ async function handle(as, path, init = {}) {
     if (/Rank/.test(body.jql) && world.noRank) return response(400, { errorMessages: ['no field Rank'] });
     const parents = body.jql.match(/parent in \(([^)]*)\)/)?.[1].split(', ');
     const hits = [...world.issues.values()].filter((i) =>
-      parents ? parents.includes(i.parent) && i.status !== DONE : !i.parent,
+      parents ? parents.includes(i.parent) && (!/statusCategory != Done/.test(body.jql) || i.status !== DONE) : !i.parent,
     );
     const start = Number(body.nextPageToken || 0);
     const end = start + Math.min(body.maxResults, world.pageSize);
     return response(200, { issues: hits.slice(start, end).map(view), ...(end < hits.length ? { nextPageToken: String(end) } : {}) });
+  }
+  if (p === '/rest/api/3/search/approximate-count') {
+    world.counts.push(body.jql);
+    const all = [...world.issues.values()].filter((i) => !/not in subTaskIssueTypes/.test(body.jql) || !world.subtaskIds.includes(i.id));
+    return response(200, { count: all.filter((i) => !/statusCategory = Done/.test(body.jql) || i.status === DONE).length });
   }
   if (p === '/rest/api/3/permissions/check') {
     // What real Jira answers to a Forge app.
@@ -200,7 +205,7 @@ beforeEach(() => {
   world = {
     issues: new Map(), calls: [], searches: [], comments: [], closed: [], pageSize: 100,
     admin: true, jiraAdmin: false, noRank: false, fieldsFail: false, granted: { alice: {} }, lookupFails: {},
-    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [], groups: {}, globalSearchFails: false,
+    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [], groups: {}, globalSearchFails: false, counts: [], subtaskIds: [],
   };
   addIssue('10001', { status: DONE });
   addIssue('10002', { parent: '10001' });
@@ -544,4 +549,109 @@ test('the validator never treats the app account as an admin closing an item', a
   store.set('team:10001', soloTeam('bob', 30));
   const verdict = await index.validateCompletion({ issue: { id: '10001', key: 'DEMO-1' }, user: { accountId: 'coown-app' } });
   assert.equal(verdict.result, false);
+});
+
+// ---------- Bulk status change (2.6.0) ----------
+const PROGRESS = { name: 'In Progress', statusCategory: { key: 'indeterminate' } };
+const REVIEW = { name: 'In Review', statusCategory: { key: 'indeterminate' } };
+const withProgress = (id) => {
+  const it = world.issues.get(id);
+  it.transitions = [
+    { id: '41', name: 'Review', to: REVIEW, fields: {} },
+    { id: '21', name: 'Start', to: PROGRESS, fields: {} },
+    ...it.transitions,
+  ];
+};
+
+test('bulk Done moves each selected item as the user and reports each one', async () => {
+  world.issues.get('10001').status = TODO;
+  store.set('team:10003', soloTeam('bob', 100));
+  const res = await page('bulkStatus', { keys: ['DEMO-3', 'demo-1', 'DEMO-3'], target: 'done' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.data.results.map((r) => [r.key, r.outcome, r.status]), [
+    ['DEMO-3', 'changed', 'Done'],
+    ['DEMO-1', 'changed', 'Done'],
+  ]);
+  assert.ok(world.calls.includes('user POST /rest/api/3/issue/10003/transitions'), 'transitions run as the user');
+  const audit = await readAudit('10003');
+  assert.equal(audit.entries[0].action, 'bulk_status');
+  assert.equal(audit.entries[0].actor, 'alice');
+  assert.equal(audit.entries[0].details.to, 'Done');
+  assert.deepEqual(await auditActions('10001'), [], 'no CoOwn team, no audit entry');
+});
+
+test('bulk Done shows the CoOwn lock message for unfinished items and carries on', async () => {
+  store.set('team:10002', soloTeam('bob', 40));
+  const res = await page('bulkStatus', { keys: ['DEMO-2', 'DEMO-3'], target: 'done' });
+  const [locked, closed] = res.data.results;
+  assert.equal(locked.outcome, 'failed');
+  assert.match(locked.reason, /CoOwn/);
+  assert.match(locked.reason, /BOB/);
+  assert.equal(closed.outcome, 'changed');
+  assert.equal(world.issues.get('10002').status, TODO);
+});
+
+test('bulk In progress picks the transition named like the target', async () => {
+  withProgress('10002');
+  const res = await page('bulkStatus', { keys: ['DEMO-2'], target: 'progress' });
+  assert.equal(res.data.results[0].status, 'In Progress');
+  assert.equal(world.issues.get('10002').status, PROGRESS);
+});
+
+test('bulk change reports items without a matching transition, and items already there', async () => {
+  const res = await page('bulkStatus', { keys: ['DEMO-2', 'DEMO-1'], target: 'progress' });
+  assert.deepEqual(res.data.results.map((r) => r.outcome), ['skipped', 'skipped']);
+  assert.equal(res.data.results[0].reason, 'no transition');
+  const done = await page('bulkStatus', { keys: ['DEMO-1'], target: 'done' });
+  assert.equal(done.data.results[0].outcome, 'unchanged');
+});
+
+test('bulk change refuses more than 50 items and unknown targets', async () => {
+  const keys = Array.from({ length: 51 }, (_, i) => `DEMO-${i + 1}`);
+  const many = await page('bulkStatus', { keys, target: 'done' });
+  assert.equal(many.ok, false);
+  assert.match(many.message, /at most 50/);
+  const odd = await page('bulkStatus', { keys: ['DEMO-2'], target: 'archive' });
+  assert.equal(odd.ok, false);
+  assert.ok(!world.calls.some((c) => c.includes('/transitions')));
+});
+
+test('bulk change skips items of another project and ones the user cannot view', async () => {
+  world.issues.get('10002').fields.project = { id: '600', key: 'OTHER' };
+  const res = await page('bulkStatus', { keys: ['DEMO-2', 'DEMO-99'], target: 'done' });
+  assert.deepEqual(res.data.results.map((r) => r.reason), ['not in this project', 'you cannot view it']);
+});
+
+// ---------- Completion percentage (2.6.0) ----------
+test('completion of a work item counts done descendants and its CoOwn progress', async () => {
+  world.issues.get('10001').status = TODO;
+  world.issues.get('10003').status = DONE;
+  store.set('team:10001', soloTeam('bob', 30));
+  const res = await index.getCompletionAction({ issueKey: 'DEMO-1' });
+  assert.equal(res.overallPercent, 33);
+  assert.deepEqual(res.childItems, { total: 3, done: 1, percent: 33 });
+  assert.equal(res.coownProgressPercent, 30);
+  assert.ok(world.searches.every((s) => s.as === 'user'), 'searches run as the user');
+});
+
+test('completion of a leaf item uses CoOwn progress, else its status', async () => {
+  store.set('team:10003', soloTeam('bob', 60));
+  assert.equal((await index.getCompletionAction({ issueKey: 'DEMO-3' })).overallPercent, 60);
+  const leaf = await index.getCompletionAction({ issueKey: 'DEMO-4' });
+  assert.equal(leaf.overallPercent, 0);
+  assert.equal(leaf.basis, 'status of the item');
+});
+
+test('completion of a project counts top-level and all work items', async () => {
+  world.subtaskIds = ['10004'];
+  const res = await index.getCompletionAction({ projectKey: 'demo' });
+  assert.equal(res.projectKey, 'DEMO');
+  assert.deepEqual(res.topLevelItems, { total: 3, done: 1, percent: 33 });
+  assert.deepEqual(res.allWorkItems, { total: 4, done: 1, percent: 25 });
+  assert.equal(res.overallPercent, 33);
+});
+
+test('completion without a key asks which item or project', async () => {
+  assert.match(await index.getCompletionAction({}), /which work item/);
+  assert.match(await index.getCompletionAction({ issueKey: 'DEMO-99' }), /cannot view it/);
 });

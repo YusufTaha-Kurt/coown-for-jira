@@ -18,7 +18,8 @@ CoOwn answers that objection:
 | **Cascade complete** | When a parent work item moves to a done status, its open sub-tasks and child items are closed too, and one comment lists what was closed and what was not, with the reason. Project or Jira admins can turn it off in the *Settings* tab. |
 | **Admin force close** | When a project admin or Jira admin closes a parent, every child closes too, even if co-owners haven't finished. The admin can also close an unfinished item directly. Each forced close is written to that item's audit trail and named in the parent comment. Setting: *Project admins close everything* (on by default). |
 | **Mini note** | A short note (max 140 characters) per work item, to remember what it is for. It is a Jira field, and the *Tasks* tab of the project page shows it behind a question-mark icon. CoOwn puts the field on company-managed projects' screens at install, when a project is created, or from a *Settings* button. |
-| **Rovo agent + MCP** | *CoOwn Coordinator* answers "who is on this and how far are they?", "who should I add?" and "who is overloaded?", and can add people (with the same permission checks). The read actions are also exposed through `rovo:mcp`. |
+| **Bulk status change** | In the *Tasks* tab, **Select** shows a checkbox per row. Pick up to 50 items, choose *In progress* or *Done* and apply. Each item moves as you, so Jira permissions and the CoOwn lock apply, and a result list shows what moved and why the rest did not. |
+| **Rovo agent + MCP** | *CoOwn Coordinator* answers "who is on this and how far are they?", "how complete is this item / project?", "who should I add?" and "who is overloaded?", and can add people (with the same permission checks). The read actions are also exposed through `rovo:mcp`. |
 | **JQL** | `coownMember = currentUser() AND coownComplete = no`, `coownProgress < 50`, `coownReviewer = currentUser()` … |
 | **Runs on Atlassian** | No remotes, no external egress. All data stays in Forge storage and Jira. |
 
@@ -51,13 +52,13 @@ Jira does not add app fields to screens by itself, so CoOwn does it for company-
 
 ## Modules
 
-`jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator`, `trigger` ×4, `consumer` ×2, `action` ×4, `rovo:agent`, `rovo:mcp`.
+`jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator`, `trigger` ×4, `consumer` ×2, `action` ×5, `rovo:agent`, `rovo:mcp`.
 
 ## Develop
 
 ```bash
 npm install
-npm test            # 98 unit + service tests (fake Jira, fake storage)
+npm test            # 114 unit + service tests (fake Jira, fake storage)
 npm run check       # tests + esbuild bundle check of backend and all UIs
 forge register      # once, replaces the placeholder app id
 forge deploy && forge install

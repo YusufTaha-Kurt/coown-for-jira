@@ -126,6 +126,28 @@ modules:
           required: false
           description: The Jira project key, for example ABC. Leave empty to use the
             current project.
+    - key: coown-get-completion
+      name: Get completion percentage
+      function: action-completion-fn
+      actionVerb: GET
+      description: Returns how complete a Jira work item or a whole project is, as a
+        percentage with a breakdown. For a work item - the share of its child items
+        (up to 3 levels) that are done, and its CoOwn team progress. For a project -
+        the share of top-level work items done, the share of all work items done,
+        and the average CoOwn progress of items with a team. Give either a work item
+        key or a project key.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ABC-123.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example ABC. Used when no work item key
+            is given.
     - key: coown-suggest
       name: Suggest co-owners
       function: action-suggest-fn
@@ -174,8 +196,10 @@ modules:
         - Who is working on this work item and how far are they?
         - Who should I add as a co-owner here?
         - Who has the most open co-owned work in this project?
+        - How complete is this project?
       actions:
         - coown-get-team
+        - coown-get-completion
         - coown-get-workload
         - coown-suggest
         - coown-add
@@ -185,6 +209,7 @@ modules:
       name: CoOwn
       tools:
         - coown-get-team
+        - coown-get-completion
         - coown-get-workload
         - coown-suggest
 
@@ -211,6 +236,8 @@ modules:
       timeoutSeconds: 600
     - key: action-team-fn
       handler: index.getTeamAction
+    - key: action-completion-fn
+      handler: index.getCompletionAction
     - key: action-workload-fn
       handler: index.getWorkloadAction
     - key: action-suggest-fn

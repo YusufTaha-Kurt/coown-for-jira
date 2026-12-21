@@ -6,6 +6,8 @@ import * as jira from './jira.js';
 import * as cascade from './cascade-service.js';
 import * as tasks from './tasks-service.js';
 import * as screens from './screens-service.js';
+import * as bulk from './bulk-service.js';
+import * as completion from './completion-service.js';
 import { describeResult } from './core/screens.js';
 import { loadTeam, loadSettings, loadBypass, appendAudit } from './store.js';
 import { bypassValid } from './core/bypass.js';
@@ -78,6 +80,12 @@ workload.define(
 workload.define(
   'getTasks',
   safe(async ({ payload, context }) => tasks.projectTasks(context.extension.project.key, payload?.nextPageToken)),
+);
+workload.define(
+  'bulkStatus',
+  safe(async ({ payload, context }) =>
+    bulk.bulkStatus(context.extension.project.key, payload?.keys, payload?.target, context.accountId),
+  ),
 );
 workload.define(
   'getSettings',
@@ -237,6 +245,24 @@ export async function getTeamAction(payload) {
         note: m.note || undefined,
       })),
     };
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+export async function getCompletionAction(payload) {
+  try {
+    const ctx = payload.context || {};
+    const issueKey = String(payload.issueKey || '').trim().toUpperCase();
+    const projectKey = String(payload.projectKey || '').trim().toUpperCase();
+    if (issueKey) return await completion.forIssue(issueKey);
+    if (projectKey) return await completion.forProject(projectKey);
+    // Nothing named: the item open on screen, else its project.
+    const here = issueKeyFrom(payload);
+    if (here) return await completion.forIssue(here);
+    const hereProject = String(ctx.jira?.projectKey || ctx.projectKey || '').trim().toUpperCase();
+    if (hereProject) return await completion.forProject(hereProject);
+    return 'Please tell me which work item (for example ABC-123) or project key to look at.';
   } catch (e) {
     return errorText(e);
   }

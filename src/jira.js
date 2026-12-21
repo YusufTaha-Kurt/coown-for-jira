@@ -283,6 +283,49 @@ export async function doTransition(issueId, transitionId) {
   return json(res, 'Closing the work item');
 }
 
+// ---------- As the calling user (bulk status change, completion) ----------
+
+export async function getTransitionsAsUser(issueIdOrKey) {
+  const res = await api
+    .asUser()
+    .requestJira(route`/rest/api/3/issue/${issueIdOrKey}/transitions?expand=${'transitions.fields'}`, { headers: JSON_HEADERS });
+  return (await json(res, 'Reading the transitions'))?.transitions || [];
+}
+
+export async function doTransitionAsUser(issueIdOrKey, transitionId) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/issue/${issueIdOrKey}/transitions`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ transition: { id: transitionId } }),
+  });
+  return json(res, 'Changing the status');
+}
+
+/** Number of work items a JQL finds for the calling user. */
+export async function countIssues(jql) {
+  const res = await api.asUser().requestJira(route`/rest/api/3/search/approximate-count`, {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({ jql }),
+  });
+  return (await json(res, 'Counting work items'))?.count || 0;
+}
+
+/** All children (any status) of the given parents that the calling user can see: [{ id, key, done }]. */
+export async function childrenAsUser(parentIds, limit) {
+  const out = [];
+  for (let i = 0; i < parentIds.length && out.length < limit; i += 50) {
+    const ids = parentIds.slice(i, i + 50).map(Number).join(', ');
+    let token = null;
+    do {
+      const page = await pageOf(api.asUser(), `parent in (${ids}) ORDER BY key ASC`, ['status'], Math.min(100, limit - out.length), token);
+      out.push(...page.issues.map((it) => ({ id: it.id, key: it.key, done: it.fields?.status?.statusCategory?.key === 'done' })));
+      token = page.nextPageToken;
+    } while (token && out.length < limit);
+  }
+  return out;
+}
+
 export async function addComment(issueId, adf) {
   const res = await api.asApp().requestJira(route`/rest/api/3/issue/${issueId}/comment`, {
     method: 'POST',

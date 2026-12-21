@@ -63,6 +63,14 @@ For a team-managed project, add the field under **Project settings → Work type
 
 Project sidebar → **Apps → CoOwn → Tasks** lists the project's top-level work items with status and sub-task progress (done/total). Hover over the question-mark icon to read the mini note. Items without a note show "No mini note". **Load more** fetches the next 50.
 
+### Bulk status change
+
+1. Press **Select**. A checkbox appears on every row, and one in the header selects all.
+2. Tick 3 to 5 items, choose **In progress** or **Done** and press **Apply**.
+3. A result list shows each item, for example `DEMO-4 → Done ✓` or `DEMO-2 ✗ CoOwn: …` with the lock message, and the table refreshes.
+
+Each item moves as you, through its own workflow, so Jira permissions and the CoOwn completion lock still apply. At most 50 items at a time. Moving a parent to Done this way also closes its children (section 6).
+
 ## 6. Close child items with the parent
 
 1. Take a work item with open sub-tasks (or an epic with open children).
@@ -108,16 +116,18 @@ Open Rovo chat, choose the agent **CoOwn Coordinator**, and ask for example:
 - "What is MOBL-2 for, who owns it, and who could help?"
 - "Add &lt;name&gt; as a reviewer on &lt;KEY&gt;"
 - "Who has the most CoOwn workload right now?"
+- "How complete is DEMO-1?" or "How complete is the DEMO project?"
 
 The agent uses the same permission checks as the panel. It will not add someone who cannot view the work item.
 
 ## 9. MCP tools
 
-The three read actions are also published as MCP tools (`rovo:mcp`, server name **CoOwn**):
+The four read actions are also published as MCP tools (`rovo:mcp`, server name **CoOwn**):
 
 | Tool | Returns |
 |---|---|
 | `coown-get-team` | Team, shares, progress, review state and mini note of a work item |
+| `coown-get-completion` | Completion percentage of a work item (child items done, CoOwn progress) or a project (top-level and all items done, average CoOwn progress) |
 | `coown-get-workload` | Open co-owned load per person in a project |
 | `coown-suggest` | Suggested co-owners with reasons |
 

@@ -5,7 +5,7 @@ import * as jira from './jira.js';
 import { aggregateWorkload, isSuggestable, rankCandidates } from './core/insights.js';
 import { teamProgress, memberIds } from './core/model.js';
 
-async function teamsFor(issues) {
+export async function teamsFor(issues) {
   if (!issues.length) return [];
   const out = [];
   for (let i = 0; i < issues.length; i += 20) {
