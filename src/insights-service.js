@@ -2,7 +2,7 @@
 // see work items they are allowed to see.
 import { kvs } from '@forge/kvs';
 import * as jira from './jira.js';
-import { aggregateWorkload, looksLikeBot, rankCandidates } from './core/insights.js';
+import { aggregateWorkload, isSuggestable, rankCandidates } from './core/insights.js';
 import { teamProgress, memberIds } from './core/model.js';
 
 async function teamsFor(issues) {
@@ -62,7 +62,7 @@ export async function suggestCoOwners(issueKey, limit = 5) {
     kvs.get(`team:${issue.id}`),
   ]);
   // Only suggestions skip bots: people can still add one on purpose.
-  const candidates = assignable.filter((u) => !looksLikeBot(u));
+  const candidates = assignable.filter(isSuggestable);
   const load = new Map(workload.people.map((p) => [p.accountId, p.remainingLoad]));
   const ranked = rankCandidates({
     candidates: candidates.map((u) => u.accountId),

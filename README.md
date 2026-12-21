@@ -56,7 +56,7 @@ Jira does not add app fields to screens by itself, so CoOwn does it for company-
 
 ```bash
 npm install
-npm test            # 80 unit + service tests (fake Jira, fake storage)
+npm test            # 81 unit + service tests (fake Jira, fake storage)
 npm run check       # tests + esbuild bundle check of backend and all UIs
 forge register      # once, replaces the placeholder app id
 forge deploy && forge install

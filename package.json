@@ -1,6 +1,6 @@
 {
   "name": "coown-for-jira",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "CoOwn: accountable multi-owner work items for Jira (Atlassian Forge app, Codegeist 2026)",
   "private": true,
   "license": "MIT",

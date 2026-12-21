@@ -12,7 +12,21 @@ export function isActivePerson(user) {
  * A separator is required, so people called "Abbott" or "Jan Bot" are kept.
  */
 export function looksLikeBot(user) {
-  return /[-_.]bot$|\[bot\]$|^bot[-_.]/i.test(String(user?.displayName || '').trim());
+  const name = String(user?.displayName || '').trim();
+  return /[-_.]bot$|\[bot\]$|^bot[-_.]/i.test(name) || TOOL_ACCOUNT.test(name);
+}
+
+/**
+ * Integration accounts that Atlassian creates for its own products ("OneAtlassian Bitbucket",
+ * "Statuspage for Jira", "Automation for Jira") can carry accountType "atlassian" too.
+ * They are named after a product, which no person is.
+ */
+const TOOL_ACCOUNT =
+  /\b(atlassian|jira|confluence|bitbucket|opsgenie|statuspage|trello|loom|automation|integration|github|gitlab|slack)\b/i;
+
+/** Candidates for suggestions: real, active people only. */
+export function isSuggestable(user) {
+  return isActivePerson(user) && !looksLikeBot(user);
 }
 
 /**

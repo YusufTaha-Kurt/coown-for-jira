@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isActivePerson, looksLikeBot } from '../src/core/insights.js';
+import { isActivePerson, isSuggestable, looksLikeBot } from '../src/core/insights.js';
 import { makeEntry, verifyChain, GENESIS } from '../src/core/audit.js';
 import { aggregateWorkload, rankCandidates } from '../src/core/insights.js';
 
@@ -103,4 +103,17 @@ test('bot accounts are recognised by name without catching people', () => {
   for (const displayName of ['Alice Abbott', 'Jan Bot', 'Botan Kaya', 'Talbot', '', undefined]) {
     assert.equal(looksLikeBot({ displayName }), false, String(displayName));
   }
+});
+
+test('Atlassian integration accounts are not suggested even with accountType atlassian', () => {
+  for (const displayName of ['OneAtlassian Bitbucket', 'Statuspage for Jira', 'Automation for Jira', 'Jira Outlook', 'GitHub for Jira', 'Slack integration', 'Trello']) {
+    assert.equal(looksLikeBot({ displayName }), true, displayName);
+    assert.equal(isSuggestable({ accountType: 'atlassian', active: true, displayName }), false, displayName);
+  }
+  for (const displayName of ['Max Taylor', 'Ryan Lee', 'Abdullah KILIÇ', 'Jiran Park', 'Loomis Grant']) {
+    assert.equal(isSuggestable({ accountType: 'atlassian', active: true, displayName }), true, displayName);
+  }
+  assert.equal(isSuggestable({ accountType: 'app', active: true, displayName: 'Max Taylor' }), false);
+  assert.equal(isSuggestable({ accountType: 'customer', active: true, displayName: 'Max Taylor' }), false);
+  assert.equal(isSuggestable({ accountType: 'atlassian', active: false, displayName: 'Max Taylor' }), false);
 });
