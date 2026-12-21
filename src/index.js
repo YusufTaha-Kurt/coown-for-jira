@@ -7,7 +7,8 @@ import * as cascade from './cascade-service.js';
 import * as tasks from './tasks-service.js';
 import * as screens from './screens-service.js';
 import { describeResult } from './core/screens.js';
-import { loadTeam } from './store.js';
+import { loadTeam, loadSettings, loadBypass, appendAudit } from './store.js';
+import { bypassValid } from './core/bypass.js';
 import { completionState, teamProgress, TeamError } from './core/model.js';
 import { noteText } from './core/mininote.js';
 
@@ -99,11 +100,37 @@ workload.define(
 export const workloadHandler = workload.getDefinitions();
 
 // ---------- Workflow validator: block "Done" until every co-owner finished ----------
+/** A project admin or Jira admin closing the item themselves, with admin force close on. */
+async function adminOverride(issueId, accountId) {
+  if (!accountId) return false;
+  try {
+    const issue = await jira.getIssueAsApp(issueId, 'project');
+    const settings = await loadSettings(issue.fields.project.id);
+    if (!settings.adminForceClose) return false;
+    return (await jira.userIsProjectAdmin(issue.fields.project.key, accountId)) === true;
+  } catch (e) {
+    // Unlike a storage hiccup, a failed admin lookup must not open the gate.
+    console.error('CoOwn validator: admin check failed', e.message);
+    return false;
+  }
+}
+
 export async function validateCompletion(args) {
   try {
     const team = await loadTeam(args.issue.id);
     const state = completionState(team);
     if (state.complete) return { result: true };
+    // A cascade started by an admin force close is closing this child.
+    if (bypassValid(await loadBypass(args.issue.id))) return { result: true };
+    const actorId = args.user?.accountId;
+    if (await adminOverride(args.issue.id, actorId)) {
+      await appendAudit(args.issue.id, {
+        actor: actorId,
+        action: 'admin_force_close',
+        details: { unfinished: state.pending, needsReview: state.needsReview },
+      });
+      return { result: true };
+    }
     const names = await jira.displayNames(state.pending);
     const parts = [];
     if (state.pending.length) parts.push(`still working: ${state.pending.map((id) => names[id]).join(', ')}`);

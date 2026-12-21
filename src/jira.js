@@ -223,6 +223,22 @@ export async function userCanTransition(issueKey, accountId) {
   return Array.isArray(users) && users.some((u) => u.accountId === accountId && u.active !== false);
 }
 
+/**
+ * Whether someone else is a project admin (Administer Projects on the project) or a Jira admin.
+ * Asked as the app, for a trigger or validator that runs without that person's session.
+ */
+export async function userIsProjectAdmin(projectKey, accountId) {
+  const holds = async (query) => {
+    const res = await api.asApp().requestJira(query, { headers: JSON_HEADERS });
+    const users = await json(res, 'Checking who administers the project');
+    return Array.isArray(users) && users.some((u) => u.accountId === accountId && u.active !== false);
+  };
+  if (await holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER_PROJECTS'}&projectKey=${projectKey}&maxResults=${50}`)) {
+    return true;
+  }
+  return holds(route`/rest/api/3/user/permission/search?accountId=${accountId}&permissions=${'ADMINISTER'}&maxResults=${50}`);
+}
+
 export async function getTransitions(issueId) {
   const res = await api
     .asApp()

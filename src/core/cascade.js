@@ -101,15 +101,32 @@ const paragraph = (t) => ({ type: 'paragraph', content: [text(t)] });
 const items = (n) => `${n} open child item${n === 1 ? '' : 's'}`;
 
 /** The comment left on the parent, as an Atlassian Document Format document. */
-export function cascadeComment({ parentKey, statusName, summary, truncated = false }) {
+export function cascadeComment({ parentKey, statusName, summary, truncated = false, force = null }) {
   const { closed, skipped, failed, hidden, unchecked } = summary;
-  const content = [
-    paragraph(
-      closed.length
-        ? `CoOwn: ${parentKey} moved to ${statusName}, so ${items(closed.length)} closed too: ${closed.join(', ')}.`
-        : `CoOwn: ${parentKey} moved to ${statusName}, but no open child item could be closed.`,
-    ),
-  ];
+  const content = [];
+  if (force && closed.length) {
+    // force: { adminName, forced: [{ key, names: [...] }] } for an admin force close.
+    content.push(
+      paragraph(
+        `CoOwn: ${parentKey} moved to ${statusName}. Closed by project admin ${force.adminName} (admin force close): ` +
+          `${closed.length} child item${closed.length === 1 ? '' : 's'}: ${closed.join(', ')}.`,
+      ),
+    );
+    const forced = force.forced || [];
+    if (forced.length) {
+      const listed = forced.slice(0, MAX_LISTED).map((f) => `${f.key} (${f.names.join(', ')})`);
+      if (forced.length > MAX_LISTED) listed.push(`and ${forced.length - MAX_LISTED} more`);
+      content.push(paragraph(`Including ${forced.length} that still had unfinished co-owner work: ${listed.join(', ')}.`));
+    }
+  } else {
+    content.push(
+      paragraph(
+        closed.length
+          ? `CoOwn: ${parentKey} moved to ${statusName}, so ${items(closed.length)} closed too: ${closed.join(', ')}.`
+          : `CoOwn: ${parentKey} moved to ${statusName}, but no open child item could be closed.`,
+      ),
+    );
+  }
   const notClosed = [...failed, ...skipped];
   if (notClosed.length) {
     content.push(paragraph(`Not closed (${notClosed.length}):`));

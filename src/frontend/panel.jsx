@@ -47,6 +47,7 @@ const ACTION_LABEL = {
   approve: 'approved',
   withdraw_approval: 'withdrew approval',
   cascade_complete: 'closed the parent, so CoOwn processed its open child items',
+  admin_force_close: 'closed this item as a project admin before every co-owner finished',
 };
 
 const rowStyle = xcss({

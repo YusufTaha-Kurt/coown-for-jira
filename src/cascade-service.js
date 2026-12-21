@@ -1,16 +1,22 @@
 // "Cascade complete": when a parent work item is done, its open descendants are closed too.
 // Runs without a user session, so it checks what the person who moved the parent may do
 // on every child before it acts as the app.
+//
+// "Admin force close": when that person is a project admin or Jira admin and the project
+// allows it, children whose co-owners have not finished are closed as well. The CoOwn
+// validator lets each of those transitions through by a short-lived bypass record.
 import * as jira from './jira.js';
 import * as C from './core/cascade.js';
-import { loadSettings, loadTeam, appendAudit } from './store.js';
+import { completionState } from './core/model.js';
+import { makeBypass } from './core/bypass.js';
+import { loadSettings, loadTeam, appendAudit, setBypass, clearBypass } from './store.js';
 
-/** The parent, if it is (still) in a done status and the project has the feature on. */
+/** The parent and its project settings, if it is (still) done and the project has the feature on. */
 async function eligibleParent(issueId) {
   const parent = await jira.getIssueAsApp(issueId, 'status,project');
   if (!C.isDone(parent.fields.status)) return null;
   const settings = await loadSettings(parent.fields.project.id);
-  return settings.cascadeDone ? parent : null;
+  return settings.cascadeDone ? { parent, settings } : null;
 }
 
 /** Decide in the trigger whether an event needs a cascade: { issueId, actorId } or null. */
@@ -30,8 +36,10 @@ async function ask(lookup) {
   }
 }
 
-async function accessFor(item, actorId) {
+async function accessFor(item, actorId, force) {
   const canView = await ask(() => jira.userCanViewIssue(item.key, actorId));
+  // An admin force close only needs the admin to see the item; the admin's authority does the rest.
+  if (force) return C.accessProblem({ canView, canTransition: true });
   const canTransition = canView ? await ask(() => jira.userCanTransition(item.key, actorId)) : false;
   return C.accessProblem({ canView, canTransition });
 }
@@ -49,26 +57,73 @@ async function closeOne(item, statusName) {
   }
 }
 
+/** Close one child in force mode: the validator is told to let this transition through. */
+async function forceCloseOne(item, statusName, actorId, parentKey) {
+  const team = await loadTeam(item.id);
+  const state = completionState(team);
+  await setBypass(item.id, makeBypass(actorId, parentKey));
+  let result;
+  try {
+    result = await closeOne(item, statusName);
+  } finally {
+    await clearBypass(item.id);
+  }
+  if (result.outcome === 'closed' && !state.complete) {
+    await appendAudit(item.id, {
+      actor: actorId,
+      action: 'admin_force_close',
+      details: { parent: parentKey, unfinished: state.pending, needsReview: state.needsReview },
+    });
+    return { ...result, unfinished: state.pending, needsReview: state.needsReview };
+  }
+  return result;
+}
+
+async function isForce(parent, settings, actorId) {
+  if (!settings.adminForceClose) return false;
+  return (await ask(() => jira.userIsProjectAdmin(parent.fields.project.key, actorId))) === true;
+}
+
 export async function cascadeDone({ issueId, actorId }) {
-  const parent = await eligibleParent(issueId); // it may have been reopened while queued
-  if (!parent) return null;
+  const eligible = await eligibleParent(issueId); // it may have been reopened while queued
+  if (!eligible) return null;
+  const { parent, settings } = eligible;
   const { items, truncated } = await C.collectDescendants(parent.id, jira.openChildren);
   if (!items.length) return null;
 
+  const force = await isForce(parent, settings, actorId);
   const statusName = parent.fields.status.name;
   const results = [];
   // One at a time: the order matters and it keeps us within Jira's rate limits.
   for (const item of C.deepestFirst(items)) {
-    const problem = await accessFor(item, actorId);
-    results.push(problem ? { key: item.key, ...problem } : await closeOne(item, statusName));
+    const problem = await accessFor(item, actorId, force);
+    if (problem) results.push({ key: item.key, ...problem });
+    else results.push(force ? await forceCloseOne(item, statusName, actorId, parent.key) : await closeOne(item, statusName));
   }
 
   const summary = C.summarize(results);
+  const forcedResults = results.filter((r) => r.unfinished);
+  let forceInfo = null;
+  if (force) {
+    const names = await jira.displayNames([actorId, ...forcedResults.flatMap((r) => r.unfinished)]);
+    forceInfo = {
+      adminName: names[actorId] || actorId,
+      forced: forcedResults.map((r) => ({
+        key: r.key,
+        names: [...r.unfinished.map((id) => names[id] || id), ...(r.needsReview ? ['review pending'] : [])],
+      })),
+    };
+  }
+
   // Record first: the audit entry must not depend on the comment being accepted.
   const team = await loadTeam(parent.id);
   if (team.members.length) {
-    await appendAudit(parent.id, { actor: actorId, action: 'cascade_complete', details: { ...summary, truncated } });
+    await appendAudit(parent.id, {
+      actor: actorId,
+      action: 'cascade_complete',
+      details: { ...summary, truncated, ...(force ? { force: true, forced: forcedResults.map((r) => r.key) } : {}) },
+    });
   }
-  await jira.addComment(parent.id, C.cascadeComment({ parentKey: parent.key, statusName, summary, truncated }));
-  return summary;
+  await jira.addComment(parent.id, C.cascadeComment({ parentKey: parent.key, statusName, summary, truncated, force: forceInfo }));
+  return { ...summary, force };
 }

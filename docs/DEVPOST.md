@@ -17,11 +17,12 @@ Jira allows a single assignee. The request for multiple assignees (JRACLOUD-6158
 - **Workload page** per project, permission-aware.
 - **JQL** fields: `coownMember`, `coownResponsible`, `coownReviewer`, `coownProgress`, `coownComplete`, `coownCount`.
 - **Cascade complete:** when a parent moves to Done, its open sub-tasks and child items close too (deepest first, only those the person may transition, still respecting the completion lock), with one summary comment. Admins can switch it off.
+- **Admin force close:** when a project admin or Jira admin closes the parent, every child closes, even with unfinished co-owners. The admin can also close an unfinished item directly. Each forced close is audited and named in the comment.
 - **Mini note:** a 140-character note per work item that says what it is for, editable on the create screen and in place, and shown as a tooltip in the project's Tasks tab and in Rovo answers. CoOwn puts the field on company-managed project screens by itself.
 - **CoOwn Coordinator** Rovo agent: team status, co-owner suggestions (similar resolved work + current load), workload, and adding people with the same checks.
 
 ## How we built it
-Forge with UI Kit: `jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator` (Forge function), `trigger` ×4 (assignee sync, cascade complete, app installed/upgraded, project created), `consumer` ×2 (Forge async events for long jobs), `action` ×4, `rovo:agent`, `rovo:mcp`. Forge KVS is the source of truth; an issue property mirrors searchable fields for JQL. `asUser()` for everything done on a person's behalf, `asApp()` only for app data and for checking another person's access. Runs on Atlassian: no remotes, no egress. 81 automated tests run against a fake Jira and fake storage.
+Forge with UI Kit: `jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator` (Forge function), `trigger` ×4 (assignee sync, cascade complete, app installed/upgraded, project created), `consumer` ×2 (Forge async events for long jobs), `action` ×4, `rovo:agent`, `rovo:mcp`. Forge KVS is the source of truth; an issue property mirrors searchable fields for JQL. `asUser()` for everything done on a person's behalf, `asApp()` only for app data and for checking another person's access. Runs on Atlassian: no remotes, no egress. 95 automated tests run against a fake Jira and fake storage.
 
 ## Challenges
 - Keeping Responsible and Assignee in sync in both directions without loops (we save first, then update Jira, and ignore self-generated events).

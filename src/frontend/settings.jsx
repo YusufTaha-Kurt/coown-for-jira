@@ -52,6 +52,19 @@ export function Settings() {
             When a work item moves to a done status, CoOwn also closes its open sub-tasks and child items, then lists the result in a
             comment. Items whose co-owners have not finished stay open if the CoOwn workflow validator is on.
           </Text>
+          <Inline space="space.100" alignBlock="center">
+            <Toggle
+              id="admin-force-close"
+              isChecked={data.settings.adminForceClose}
+              isDisabled={busy || !data.canEdit}
+              onChange={() => run('setSettings', { adminForceClose: !data.settings.adminForceClose })}
+            />
+            <Label labelFor="admin-force-close">Project admins close everything</Label>
+          </Inline>
+          <Text size="small">
+            When a project admin or Jira admin moves a parent to done, all child items close too, even if co-owners haven't finished.
+            The admin can also close an item whose own co-owners haven't finished. Each forced close is recorded in that item's audit trail.
+          </Text>
           {!data.canEdit && <Text size="small">Only project or Jira administrators can change this setting.</Text>}
         </Stack>
       )}

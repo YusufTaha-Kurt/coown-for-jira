@@ -7,14 +7,14 @@ import * as S from '../src/core/settings.js';
 const ext = (env, key = 'coown-mini-note') => `ari:cloud:ecosystem::extension/app-1/${env}/static/${key}`;
 
 test('cascadeDone is on unless it was turned off', () => {
-  assert.deepEqual(S.withDefaults(undefined), { cascadeDone: true });
-  assert.deepEqual(S.withDefaults({}), { cascadeDone: true });
-  assert.deepEqual(S.withDefaults({ cascadeDone: false }), { cascadeDone: false });
-  assert.deepEqual(S.withDefaults({ cascadeDone: 'no' }), { cascadeDone: true });
+  assert.deepEqual(S.withDefaults(undefined), { cascadeDone: true, adminForceClose: true });
+  assert.deepEqual(S.withDefaults({}), { cascadeDone: true, adminForceClose: true });
+  assert.deepEqual(S.withDefaults({ cascadeDone: false }), { cascadeDone: false, adminForceClose: true });
+  assert.deepEqual(S.withDefaults({ cascadeDone: 'no', adminForceClose: false }), { cascadeDone: true, adminForceClose: false });
 });
 
 test('setting changes are validated and unknown keys dropped', () => {
-  assert.deepEqual(S.applySettings(undefined, { cascadeDone: false, evil: 1 }), { cascadeDone: false });
+  assert.deepEqual(S.applySettings(undefined, { cascadeDone: false, evil: 1 }), { cascadeDone: false, adminForceClose: true });
   for (const bad of [undefined, null, {}, { cascadeDone: 'false' }]) {
     assert.throws(() => S.applySettings({}, bad), { code: 'BAD_INPUT' });
   }
@@ -64,4 +64,9 @@ test('task rows carry sub-task progress and the note', () => {
   });
   assert.equal(N.toTaskRow(issue, null).miniNote, null);
   assert.deepEqual(N.subtaskProgress(undefined), { done: 0, total: 0 });
+});
+
+test('admin force close is on by default and validated like the other settings', () => {
+  assert.deepEqual(S.applySettings({ cascadeDone: false }, { adminForceClose: false }), { cascadeDone: false, adminForceClose: false });
+  assert.throws(() => S.applySettings({}, { cascadeDone: true, adminForceClose: 1 }), { code: 'BAD_INPUT' });
 });

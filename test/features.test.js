@@ -58,6 +58,11 @@ async function handle(as, path, init = {}) {
     const permission = url.searchParams.get('permissions') || 'BROWSE_PROJECTS';
     const key = url.searchParams.get('issueKey');
     if (as !== 'app') return response(403, { errorMessages: ['must be asked as the app'] });
+    if (permission === 'ADMINISTER_PROJECTS' || permission === 'ADMINISTER') {
+      if (world.adminLookupFails) return response(500, {});
+      const holders = permission === 'ADMINISTER' ? world.jiraAdmins : url.searchParams.get('projectKey') === PROJECT.key ? world.projectAdmins : [];
+      return response(200, holders.includes(accountId) ? [{ accountId, active: true }] : []);
+    }
     if (world.lookupFails[permission]?.includes(key)) return response(403, { errorMessages: ['Forbidden'] });
     const mine = world.granted[accountId];
     return response(200, mine && !(mine.except?.[permission] || []).includes(key) ? [{ accountId, active: true }] : []);
@@ -95,7 +100,8 @@ async function handle(as, path, init = {}) {
   if (m[2] === '/transitions' && method === 'GET') return response(200, { transitions: issue.transitions });
   if (m[2] === '/transitions') {
     // Jira runs the CoOwn workflow validator during the transition.
-    const verdict = await index.validateCompletion({ issue: { id: issue.id } });
+    const verdict = await index.validateCompletion({ issue: { id: issue.id, key: issue.key }, user: { accountId: as === 'app' ? 'coown-app' : 'alice' } });
+    world.validated.push(issue.key);
     if (!verdict.result) return response(400, { errorMessages: [verdict.errorMessage], errors: {} });
     issue.status = issue.transitions.find((t) => t.id === body.transition.id).to;
     world.closed.push(issue.key);
@@ -132,6 +138,7 @@ mock.module('@forge/kvs', {
         successfulKeys: keys.filter(({ key }) => store.has(key)).map(({ key }) => ({ key, value: structuredClone(store.get(key)) })),
       }),
       set: async (k, v) => void store.set(k, structuredClone(v)),
+      delete: async (k) => void store.delete(k),
       query: () => {
         let prefix = '';
         const q = {
@@ -187,6 +194,7 @@ beforeEach(() => {
   world = {
     issues: new Map(), calls: [], searches: [], comments: [], closed: [], pageSize: 100,
     admin: true, jiraAdmin: false, noRank: false, fieldsFail: false, granted: { alice: {} }, lookupFails: {},
+    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [],
   };
   addIssue('10001', { status: DONE });
   addIssue('10002', { parent: '10001' });
@@ -301,15 +309,15 @@ test('children without a usable transition are skipped with the reason', async (
 
 test('turning the setting off stops the cascade for that project', async () => {
   const saved = await page('setSettings', { cascadeDone: false });
-  assert.deepEqual(saved, { ok: true, data: { settings: { cascadeDone: false }, canEdit: true } });
-  assert.deepEqual(store.get('settings:500'), { cascadeDone: false });
+  assert.deepEqual(saved, { ok: true, data: { settings: { cascadeDone: false, adminForceClose: true }, canEdit: true } });
+  assert.deepEqual(store.get('settings:500'), { cascadeDone: false, adminForceClose: true });
   assert.equal(await deliver(closeEvent()), 0);
   assert.deepEqual(world.closed, []);
 });
 
 test('only project or Jira admins can change the setting; everyone can read it', async () => {
   world.admin = false;
-  assert.deepEqual(await page('getSettings'), { ok: true, data: { settings: { cascadeDone: true }, canEdit: false } });
+  assert.deepEqual(await page('getSettings'), { ok: true, data: { settings: { cascadeDone: true, adminForceClose: true }, canEdit: false } });
   const res = await page('setSettings', { cascadeDone: false });
   assert.equal(res.ok, false);
   assert.equal(res.code, 'FORBIDDEN');
@@ -321,7 +329,7 @@ test('a Jira admin without the project permission can change the setting', async
   Object.assign(world, { admin: false, jiraAdmin: true });
   assert.equal((await page('getSettings')).data.canEdit, true);
   assert.equal((await page('setSettings', { cascadeDone: false })).ok, true);
-  assert.deepEqual(store.get('settings:500'), { cascadeDone: false });
+  assert.deepEqual(store.get('settings:500'), { cascadeDone: false, adminForceClose: true });
 });
 
 test('an invalid setting value is refused', async () => {
@@ -372,4 +380,127 @@ test('the Rovo getTeam action includes the mini note', async () => {
   world.issues.get('10001').fields = { [NOTE]: 'Needed for the spring audit' };
   assert.equal((await index.getTeamAction({ issueKey: 'DEMO-1' })).miniNote, 'Needed for the spring audit');
   assert.equal((await index.getTeamAction({ issueKey: 'DEMO-2' })).miniNote, undefined);
+});
+
+// ---------- Admin force close ----------
+const auditActions = async (issueId) => (await readAudit(issueId)).entries.map((e) => e.action);
+const bypassKeys = () => [...store.keys()].filter((k) => k.startsWith('bypass:'));
+
+test('a project admin closing the parent closes every child, unfinished co-owners included', async () => {
+  world.projectAdmins = ['alice'];
+  store.set('team:10002', soloTeam('bob', 40));
+  store.set('team:10001', soloTeam('alice', 100));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2', 'DEMO-3']);
+  const text = flat(world.comments[0].doc);
+  assert.match(text, /Closed by project admin ALICE \(admin force close\): 3 child items: DEMO-4, DEMO-2, DEMO-3/);
+  assert.match(text, /Including 1 that still had unfinished co-owner work: DEMO-2 \(BOB\)/);
+  assert.deepEqual(bypassKeys(), [], 'bypass records are removed after each transition');
+
+  const child = await readAudit('10002');
+  assert.equal(child.verification.ok, true);
+  assert.equal(child.entries[0].action, 'admin_force_close');
+  assert.equal(child.entries[0].actor, 'alice');
+  assert.deepEqual(child.entries[0].details.unfinished, ['bob']);
+  const parent = await readAudit('10001');
+  assert.equal(parent.entries[0].details.force, true);
+  assert.deepEqual(parent.entries[0].details.forced, ['DEMO-2']);
+});
+
+test('a Jira admin without the project permission force closes too', async () => {
+  world.jiraAdmins = ['alice'];
+  store.set('team:10003', soloTeam('bob', 0));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2', 'DEMO-3']);
+  assert.deepEqual(await auditActions('10003'), ['admin_force_close']);
+});
+
+test('with admin force close off, an admin gets the normal cascade', async () => {
+  world.projectAdmins = ['alice'];
+  store.set('settings:500', { cascadeDone: true, adminForceClose: false });
+  store.set('team:10002', soloTeam('bob', 40));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-3']);
+  assert.doesNotMatch(flat(world.comments[0].doc), /admin force close/);
+  assert.deepEqual(await auditActions('10002'), []);
+  assert.deepEqual(bypassKeys(), []);
+});
+
+test('a non-admin is unchanged: no bypass is written and the lock holds', async () => {
+  store.set('team:10002', soloTeam('bob', 40));
+  const sets = [];
+  const original = store.set.bind(store);
+  store.set = (k, v) => (sets.push(k), original(k, v));
+  try {
+    await deliver(closeEvent());
+  } finally {
+    store.set = original;
+  }
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-3']);
+  assert.ok(!sets.some((k) => k.startsWith('bypass:')));
+});
+
+test('force mode still skips items the admin cannot see, but needs no transition permission', async () => {
+  world.projectAdmins = ['alice'];
+  world.granted.alice.except = { BROWSE_PROJECTS: ['DEMO-3'], TRANSITION_ISSUES: ['DEMO-4'] };
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2']);
+  const text = flat(world.comments[0].doc);
+  assert.match(text, /1 more not closed: the person who moved DEMO-1 cannot view them/);
+  assert.doesNotMatch(text, /DEMO-3/);
+});
+
+test('force mode still skips children without a done transition', async () => {
+  world.projectAdmins = ['alice'];
+  world.issues.get('10003').transitions = [{ id: '11', to: TODO }];
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2']);
+  assert.match(flat(world.comments[0].doc), /DEMO-3: no transition to a done status/);
+});
+
+test('a failed admin lookup falls back to the normal cascade', async () => {
+  world.projectAdmins = ['alice'];
+  world.adminLookupFails = true;
+  store.set('team:10002', soloTeam('bob', 40));
+  await deliver(closeEvent());
+  assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-3']);
+});
+
+test('the validator honours a live bypass and ignores an expired one', async () => {
+  store.set('team:10002', soloTeam('bob', 40));
+  const args = { issue: { id: '10002', key: 'DEMO-2' }, user: { accountId: 'coown-app' } };
+  assert.equal((await index.validateCompletion(args)).result, false);
+  store.set('bypass:10002', { actor: 'alice', parent: 'DEMO-1', expires: Date.now() + 60000 });
+  assert.equal((await index.validateCompletion(args)).result, true);
+  store.set('bypass:10002', { actor: 'alice', parent: 'DEMO-1', expires: Date.now() - 1 });
+  assert.equal((await index.validateCompletion(args)).result, false);
+});
+
+test('a project admin may close an item whose own co-owners have not finished', async () => {
+  store.set('team:10001', soloTeam('bob', 30));
+  const args = (accountId) => ({ issue: { id: '10001', key: 'DEMO-1' }, user: { accountId } });
+
+  assert.equal((await index.validateCompletion(args('alice'))).result, false, 'not an admin yet');
+  world.projectAdmins = ['alice'];
+  assert.equal((await index.validateCompletion(args('alice'))).result, true);
+  const { entries } = await readAudit('10001');
+  assert.equal(entries.at(-1).action, 'admin_force_close');
+  assert.deepEqual(entries.at(-1).details.unfinished, ['bob']);
+
+  store.set('settings:500', { cascadeDone: true, adminForceClose: false });
+  assert.equal((await index.validateCompletion(args('alice'))).result, false, 'setting off');
+});
+
+test('a failed admin lookup in the validator keeps the lock closed', async () => {
+  store.set('team:10001', soloTeam('bob', 30));
+  world.projectAdmins = ['alice'];
+  world.adminLookupFails = true;
+  const verdict = await index.validateCompletion({ issue: { id: '10001', key: 'DEMO-1' }, user: { accountId: 'alice' } });
+  assert.equal(verdict.result, false);
+});
+
+test('the admin force close setting can be changed on its own', async () => {
+  const saved = await page('setSettings', { adminForceClose: false });
+  assert.deepEqual(saved.data.settings, { cascadeDone: true, adminForceClose: false });
+  assert.equal((await page('setSettings', { adminForceClose: 'no' })).code, 'BAD_INPUT');
 });

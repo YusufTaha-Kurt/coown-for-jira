@@ -37,6 +37,20 @@ export async function saveSettings(projectId, settings) {
   return settings;
 }
 
+const bypassKey = (issueId) => `bypass:${issueId}`;
+
+export async function setBypass(issueId, record) {
+  await kvs.set(bypassKey(issueId), record);
+}
+
+export async function loadBypass(issueId) {
+  return (await kvs.get(bypassKey(issueId))) || null;
+}
+
+export async function clearBypass(issueId) {
+  await kvs.delete(bypassKey(issueId));
+}
+
 const FIELD_CACHE_KEY = 'config:miniNoteField';
 const FIELD_CACHE_MS = 24 * 60 * 60 * 1000; // a reinstall can give the field a new id
 

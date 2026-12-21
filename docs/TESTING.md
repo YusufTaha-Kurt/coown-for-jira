@@ -77,6 +77,17 @@ Children stay open when:
 
 Admins can turn this off: **CoOwn → Settings → Close child items when their parent is done**.
 
+### Admin force close
+
+When a project admin or Jira admin moves the parent to *Done*, every child closes, including children whose co-owners have not finished. The admin can also move an unfinished item itself to *Done*.
+
+1. As a project admin, give a sub-task a CoOwn team that is not finished.
+2. Move its parent to *Done*.
+3. All children close. The comment on the parent says *Closed by project admin … (admin force close)* and names the items that still had unfinished co-owner work, with the people.
+4. The **Activity** tab of each forced child records *closed this item as a project admin before every co-owner finished*.
+
+Children the admin cannot view, or without a transition to a done status, still stay open. Turn this off with **CoOwn → Settings → Project admins close everything**. Then admins get the normal cascade.
+
 ## 7. JQL
 
 In the work item search, switch to JQL:
