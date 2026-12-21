@@ -43,7 +43,7 @@ test('note text is trimmed, limited to 140 characters, and null when empty', () 
 });
 
 test('the manifest validation uses the same limit as the code', () => {
-  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
+  const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.equal(N.MINI_NOTE_MAX, 140);
   assert.ok(manifest.includes(`expression: value == null || value.length <= ${N.MINI_NOTE_MAX}\n`));
 });
