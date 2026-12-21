@@ -48,7 +48,7 @@ export function Tasks() {
   const [busy, setBusy] = useState(false);
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState([]);
-  const [target, setTarget] = useState(TARGET_OPTIONS[1]);
+  const [target, setTarget] = useState(null);
   const [results, setResults] = useState(null);
 
   const load = async (token) => {
@@ -74,11 +74,17 @@ export function Tasks() {
   const toggle = (key) => setSelected((old) => (old.includes(key) ? old.filter((k) => k !== key) : [...old, key]));
   const allSelected = keys.length > 0 && keys.every(isSelected);
   const toggleAll = () => setSelected(allSelected ? [] : keys.slice(0, BULK_LIMIT));
+  const startSelecting = () => {
+    setTarget(null);
+    setSelecting(true);
+  };
   const stopSelecting = () => {
     setSelecting(false);
     setSelected([]);
+    setTarget(null);
   };
   const apply = async () => {
+    if (!target) return;
     setBusy(true);
     setError(null);
     setResults(null);
@@ -133,7 +139,7 @@ export function Tasks() {
       )}
       {tasks && tasks.length > 0 && !selecting && (
         <Inline>
-          <Button isDisabled={busy} onClick={() => setSelecting(true)}>
+          <Button isDisabled={busy} onClick={startSelecting}>
             Select
           </Button>
         </Inline>
@@ -142,10 +148,17 @@ export function Tasks() {
         <Inline space="space.100" alignBlock="center">
           <Text>{selected.length} selected</Text>
           <Box xcss={xcss({ width: '160px' })}>
-            <Select inputId="bulk-target" options={TARGET_OPTIONS} value={target} onChange={(o) => o && setTarget(o)} isDisabled={busy} />
+            <Select
+              inputId="bulk-target"
+              placeholder="Choose status"
+              options={TARGET_OPTIONS}
+              value={target}
+              onChange={(o) => setTarget(o || null)}
+              isDisabled={busy}
+            />
           </Box>
-          <Button appearance="primary" isDisabled={busy || !selected.length || selected.length > BULK_LIMIT} onClick={apply}>
-            Apply
+          <Button appearance="primary" isDisabled={busy || !target || !selected.length || selected.length > BULK_LIMIT} onClick={apply}>
+            {target ? `Apply: ${target.label}` : 'Apply'}
           </Button>
           <Button appearance="subtle" isDisabled={busy} onClick={stopSelecting}>
             Cancel

@@ -27,6 +27,7 @@ test('bulkRequest dedupes, uppercases and enforces the limit', () => {
   assert.throws(() => bulkRequest(Array.from({ length: 51 }, (_, i) => `A-${i}`), 'done'), /at most 50/);
   assert.throws(() => bulkRequest([], 'done'), /at least one/);
   assert.throws(() => bulkRequest(['DEMO-1'], 'closed'), /In progress or Done/);
+  for (const bad of [undefined, null, '', 'constructor', 'toString']) assert.throws(() => bulkRequest(['DEMO-1'], bad), /In progress or Done/);
   assert.throws(() => bulkRequest(['DROP TABLE'], 'done'), /not a work item key/);
 });
 

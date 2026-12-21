@@ -622,6 +622,12 @@ test('bulk change refuses more than 50 items and unknown targets', async () => {
   assert.match(many.message, /at most 50/);
   const odd = await page('bulkStatus', { keys: ['DEMO-2'], target: 'archive' });
   assert.equal(odd.ok, false);
+  for (const payload of [{ keys: ['DEMO-2'] }, { keys: ['DEMO-2'], target: '' }, { keys: ['DEMO-2'], target: null }]) {
+    const none = await page('bulkStatus', payload);
+    assert.equal(none.ok, false, 'no target, no default');
+    assert.match(none.message, /Choose In progress or Done/);
+  }
+  assert.equal(world.issues.get('10002').status, TODO);
   assert.ok(!world.calls.some((c) => c.includes('/transitions')));
 });
 

@@ -18,7 +18,7 @@ const KEY = /^[A-Z][A-Z0-9_]*-\d+$/;
 
 /** Validate a request from the page: { keys, target } with unique keys, at most BULK_LIMIT. */
 export function bulkRequest(keys, target) {
-  if (!TARGETS[target]) throw new TeamError('BAD_INPUT', 'Choose In progress or Done.');
+  if (typeof target !== 'string' || !Object.hasOwn(TARGETS, target)) throw new TeamError('BAD_INPUT', 'Choose In progress or Done.');
   const list = [...new Set((Array.isArray(keys) ? keys : []).map((k) => String(k).trim().toUpperCase()))];
   if (!list.length) throw new TeamError('BAD_INPUT', 'Select at least one work item.');
   if (list.length > BULK_LIMIT) throw new TeamError('BAD_INPUT', `Select at most ${BULK_LIMIT} work items at a time.`);

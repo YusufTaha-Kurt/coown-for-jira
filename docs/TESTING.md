@@ -66,7 +66,7 @@ Project sidebar → **Apps → CoOwn → Tasks** lists the project's top-level w
 ### Bulk status change
 
 1. Press **Select**. A checkbox appears on every row, and one in the header selects all.
-2. Tick 3 to 5 items, choose **In progress** or **Done** and press **Apply**.
+2. Tick 3 to 5 items and choose **In progress** or **Done**. The status starts empty, and **Apply** stays disabled until you choose one. The button then reads **Apply: Done** or **Apply: In progress**.
 3. A result list shows each item, for example `DEMO-4 → Done ✓` or `DEMO-2 ✗ CoOwn: …` with the lock message, and the table refreshes.
 
 Each item moves as you, through its own workflow, so Jira permissions and the CoOwn completion lock still apply. At most 50 items at a time. Moving a parent to Done this way also closes its children (section 6).
