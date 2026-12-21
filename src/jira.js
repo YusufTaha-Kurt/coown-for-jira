@@ -197,11 +197,11 @@ export async function openChildren(parentIds, limit) {
       const page = await pageOf(
         api.asApp(),
         `parent in (${ids}) AND statusCategory != Done ORDER BY key ASC`,
-        ['summary'],
+        ['summary', 'status'],
         Math.min(100, limit - out.length),
         token,
       );
-      out.push(...page.issues.map((it) => ({ id: it.id, key: it.key })));
+      out.push(...page.issues.map((it) => ({ id: it.id, key: it.key, summary: it.fields?.summary || '', status: it.fields?.status || null })));
       token = page.nextPageToken;
     } while (token && out.length < limit);
   }
@@ -322,6 +322,33 @@ export async function childrenAsUser(parentIds, limit) {
       out.push(...page.issues.map((it) => ({ id: it.id, key: it.key, done: it.fields?.status?.statusCategory?.key === 'done' })));
       token = page.nextPageToken;
     } while (token && out.length < limit);
+  }
+  return out;
+}
+
+const statusCache = new Map();
+
+/** A status with its category, asked as the app. Cached for the life of the function. */
+export async function getStatus(statusId) {
+  if (!statusCache.has(statusId)) {
+    const res = await api.asApp().requestJira(route`/rest/api/3/status/${statusId}`, { headers: JSON_HEADERS });
+    statusCache.set(statusId, await json(res, 'Reading a status'));
+  }
+  return statusCache.get(statusId);
+}
+
+/** Of the given issue ids, the ones the calling user can view: Map id -> { key, summary }. */
+export async function visibleIssues(issueIds) {
+  const out = new Map();
+  const ids = [...new Set(issueIds.map(String))];
+  for (let i = 0; i < ids.length; i += 100) {
+    const res = await api.asUser().requestJira(route`/rest/api/3/issue/bulkfetch`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ issueIdsOrKeys: ids.slice(i, i + 100), fields: ['summary'] }),
+    });
+    const body = await json(res, 'Reading work items');
+    for (const it of body?.issues || []) out.set(String(it.id), { key: it.key, summary: it.fields?.summary || '' });
   }
   return out;
 }

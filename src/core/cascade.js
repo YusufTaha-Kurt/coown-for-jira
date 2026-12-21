@@ -31,7 +31,7 @@ export async function collectDescendants(rootId, fetchOpenChildren, { maxDepth =
       if (seen.has(id)) continue;
       if (items.length >= maxItems) return { items, truncated: true };
       seen.add(id);
-      items.push({ id, key: child.key, depth });
+      items.push({ id, key: child.key, depth, summary: child.summary, status: child.status });
       next.push(id);
     }
     level = next;

@@ -48,7 +48,20 @@ const ACTION_LABEL = {
   withdraw_approval: 'withdrew approval',
   cascade_complete: 'closed the parent, so CoOwn processed its open child items',
   admin_force_close: 'closed this item as a project admin before every co-owner finished',
+  completed: 'completed',
+  reopened: 'reopened',
+  bulk_status: 'changed the status in bulk',
 };
+
+const METHOD_LABEL = {
+  manual: 'manual',
+  automation: 'app or automation',
+  bulk: 'bulk',
+  cascade: 'with its parent',
+  admin_force: 'admin force close',
+};
+
+const statusMove = (d) => (d?.method ? ` (${d.from || '?'} → ${d.to || '?'}) · ${METHOD_LABEL[d.method] || d.method}` : '');
 
 const rowStyle = xcss({
   padding: 'space.100',
@@ -327,7 +340,7 @@ function Activity({ version }) {
         <Text key={e.seq} size="small">
           {`#${e.seq} · ${new Date(e.at).toLocaleString()} · ${n(e.actor)} ${ACTION_LABEL[e.action] || e.action}${e.target ? ` ${n(e.target)}` : ''}${
             e.details?.progress !== undefined ? ` (${e.details.progress}%)` : ''
-          }${e.details?.role ? ` (${e.details.role})` : ''}`}
+          }${e.details?.role ? ` (${e.details.role})` : ''}${statusMove(e.details)}`}
         </Text>
       ))}
     </Stack>

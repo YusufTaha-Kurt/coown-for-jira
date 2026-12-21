@@ -4,6 +4,7 @@ import { kvs, WhereConditions } from '@forge/kvs';
 import { emptyTeam } from './core/model.js';
 import { withDefaults } from './core/settings.js';
 import { makeEntry, verifyChain } from './core/audit.js';
+import { pushIndex } from './core/donelog.js';
 
 const teamKey = (issueId) => `team:${issueId}`;
 const headKey = (issueId) => `audithead:${issueId}`;
@@ -49,6 +50,31 @@ export async function loadBypass(issueId) {
 
 export async function clearBypass(issueId) {
   await kvs.delete(bypassKey(issueId));
+}
+
+const markKey = (issueId) => `donemark:${issueId}`;
+
+export async function setDoneMark(issueId, mark) {
+  await kvs.set(markKey(issueId), mark);
+}
+
+export async function loadDoneMark(issueId) {
+  return (await kvs.get(markKey(issueId))) || null;
+}
+
+export async function clearDoneMark(issueId) {
+  await kvs.delete(markKey(issueId));
+}
+
+const doneIndexKey = (projectId) => `donelog:${projectId}`;
+
+export async function loadDoneIndex(projectId) {
+  return (await kvs.get(doneIndexKey(projectId))) || [];
+}
+
+/** Add one entry to the project's rolling completion log. There is deliberately no delete or edit. */
+export async function pushDoneIndex(projectId, entry) {
+  await kvs.set(doneIndexKey(projectId), pushIndex(await loadDoneIndex(projectId), entry));
 }
 
 const FIELD_CACHE_KEY = 'config:miniNoteField';

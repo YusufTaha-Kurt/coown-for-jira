@@ -54,3 +54,44 @@ test('projectCompletion and pct', () => {
   assert.deepEqual(p.coown, { itemsWithTeam: 3, averageProgressPercent: 50 });
   assert.equal(projectCompletion({ topLevel: { total: 0, done: 0 }, all: { total: 0, done: 0 } }).overallPercent, 0);
 });
+
+// ---------- Completion log helpers ----------
+import { statusChange, transitionKind, methodFor, makeMark, pushIndex, viewIndex, DONE_INDEX_MAX } from '../src/core/donelog.js';
+
+test('statusChange reads the status item and ignores the rest', () => {
+  const ev = (items, extra = {}) => ({ issue: { id: '1' }, changelog: { items }, ...extra });
+  assert.deepEqual(statusChange(ev([{ field: 'status', fieldId: 'status', from: '1', fromString: 'To Do', to: '3', toString: 'Done' }])), {
+    fromId: '1', toId: '3', fromName: 'To Do', toName: 'Done',
+  });
+  assert.equal(statusChange(ev([{ field: 'summary', fieldId: 'summary' }])), null);
+  assert.equal(statusChange(ev([{ fieldId: 'status', from: '3', to: '3' }])), null);
+  assert.equal(statusChange(ev([{ fieldId: 'status', from: '1', to: '3' }], { selfGenerated: true })), null);
+});
+
+test('transitionKind', () => {
+  assert.equal(transitionKind('indeterminate', 'done'), 'completed');
+  assert.equal(transitionKind(undefined, 'done'), 'completed');
+  assert.equal(transitionKind('done', 'new'), 'reopened');
+  assert.equal(transitionKind('new', 'indeterminate'), null);
+  assert.equal(transitionKind('done', 'done'), null);
+});
+
+test('methodFor uses a live CoOwn mark, else the account type', () => {
+  const now = 1000;
+  assert.deepEqual(methodFor({ mark: makeMark('bulk', 'alice', true, now), actorId: 'alice', accountType: 'atlassian', now }), { method: 'bulk', actor: 'alice', skip: true });
+  assert.deepEqual(methodFor({ mark: makeMark('admin_force', 'bob', false, now), actorId: 'bob', now }), { method: 'admin_force', actor: 'bob', skip: false });
+  assert.equal(methodFor({ mark: makeMark('bulk', 'a', true, 0), actorId: 'alice', accountType: 'atlassian', now: 10 ** 9 }).method, 'manual', 'an expired mark is ignored');
+  assert.equal(methodFor({ actorId: 'bot', accountType: 'app', now }).method, 'automation');
+  assert.equal(methodFor({ actorId: undefined, now }).method, 'automation');
+});
+
+test('pushIndex keeps the newest 500 and viewIndex filters', () => {
+  let list = [];
+  for (let i = 0; i < DONE_INDEX_MAX + 20; i += 1) list = pushIndex(list, { issueId: String(i % 3), n: i, kind: i % 2 ? 'reopened' : 'completed' });
+  assert.equal(list.length, 500);
+  assert.equal(list[0].n, 519);
+  assert.equal(list.at(-1).n, 20);
+  const seen = viewIndex(list, { kind: 'completed', visibleIds: new Set(['0']), limit: 5 });
+  assert.equal(seen.length, 5);
+  assert.ok(seen.every((e) => e.issueId === '0' && e.kind === 'completed'));
+});

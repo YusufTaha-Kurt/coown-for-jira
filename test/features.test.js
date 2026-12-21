@@ -7,6 +7,7 @@ const TODO = { name: 'To Do', statusCategory: { key: 'new' } };
 const DONE = { name: 'Done', statusCategory: { key: 'done' } };
 const PROJECT = { id: '500', key: 'DEMO' };
 const NOTE = 'customfield_77';
+const STATUSES = { 1: { id: '1', ...{ name: 'To Do', statusCategory: { key: 'new' } } }, 2: { id: '2', name: 'In Progress', statusCategory: { key: 'indeterminate' } }, 3: { id: '3', name: 'Done', statusCategory: { key: 'done' } } };
 
 let world;
 let queue = [];
@@ -49,6 +50,13 @@ async function handle(as, path, init = {}) {
     const end = start + Math.min(body.maxResults, world.pageSize);
     return response(200, { issues: hits.slice(start, end).map(view), ...(end < hits.length ? { nextPageToken: String(end) } : {}) });
   }
+  const st = p.match(/^\/rest\/api\/3\/status\/(\w+)$/);
+  if (st) return STATUSES[st[1]] ? response(200, STATUSES[st[1]]) : response(404, {});
+  if (p === '/rest/api/3/issue/bulkfetch') {
+    const hits = body.issueIdsOrKeys.map((id) => world.issues.get(String(id))).filter((i) => i && !world.hidden.includes(i.id));
+    return response(200, { issues: hits.map(view), issueErrors: [] });
+  }
+  if (p === '/rest/api/3/project/DEMO') return response(200, PROJECT);
   if (p === '/rest/api/3/search/approximate-count') {
     world.counts.push(body.jql);
     const all = [...world.issues.values()].filter((i) => !/not in subTaskIssueTypes/.test(body.jql) || !world.subtaskIds.includes(i.id));
@@ -99,7 +107,7 @@ async function handle(as, path, init = {}) {
   }
   if (p === '/rest/api/3/user') {
     const id = url.searchParams.get('accountId');
-    const user = { accountId: id, displayName: id.toUpperCase(), accountType: id === 'coown-app' ? 'app' : 'atlassian', active: true };
+    const user = { accountId: id, displayName: id.toUpperCase(), accountType: world.accountTypes[id] || (id === 'coown-app' ? 'app' : 'atlassian'), active: true };
     if (url.searchParams.get('expand') === 'groups') user.groups = { items: (world.groups[id] || []).map((name) => ({ name })) };
     return response(200, user);
   }
@@ -205,7 +213,7 @@ beforeEach(() => {
   world = {
     issues: new Map(), calls: [], searches: [], comments: [], closed: [], pageSize: 100,
     admin: true, jiraAdmin: false, noRank: false, fieldsFail: false, granted: { alice: {} }, lookupFails: {},
-    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [], groups: {}, globalSearchFails: false, counts: [], subtaskIds: [],
+    projectAdmins: [], jiraAdmins: [], adminLookupFails: false, validated: [], groups: {}, globalSearchFails: false, counts: [], subtaskIds: [], hidden: [], accountTypes: {},
   };
   addIssue('10001', { status: DONE });
   addIssue('10002', { parent: '10001' });
@@ -220,7 +228,8 @@ test('closing a parent closes all open descendants, deepest first, with one comm
   assert.equal(world.comments.length, 1);
   assert.equal(world.comments[0].key, 'DEMO-1');
   assert.match(flat(world.comments[0].doc), /3 open child items closed too: DEMO-4, DEMO-2, DEMO-3/);
-  assert.ok(![...store.keys()].some((k) => k.startsWith('audit:')), 'no CoOwn team on the parent, no audit entry');
+  assert.ok(!store.has('audithead:10001'), 'no CoOwn team on the parent, no audit entry');
+  assert.deepEqual(await auditActions('10002'), ['completed'], 'every closed child is in the completion log');
 });
 
 test('children beyond one search page are found too', async () => {
@@ -423,7 +432,7 @@ test('a Jira admin without the project permission force closes too', async () =>
   store.set('team:10003', soloTeam('bob', 0));
   await deliver(closeEvent());
   assert.deepEqual(world.closed, ['DEMO-4', 'DEMO-2', 'DEMO-3']);
-  assert.deepEqual(await auditActions('10003'), ['admin_force_close']);
+  assert.deepEqual(await auditActions('10003'), ['admin_force_close', 'completed']);
 });
 
 test('with admin force close off, an admin gets the normal cascade', async () => {
@@ -574,10 +583,10 @@ test('bulk Done moves each selected item as the user and reports each one', asyn
   ]);
   assert.ok(world.calls.includes('user POST /rest/api/3/issue/10003/transitions'), 'transitions run as the user');
   const audit = await readAudit('10003');
-  assert.equal(audit.entries[0].action, 'bulk_status');
+  assert.equal(audit.entries[0].action, 'completed');
   assert.equal(audit.entries[0].actor, 'alice');
-  assert.equal(audit.entries[0].details.to, 'Done');
-  assert.deepEqual(await auditActions('10001'), [], 'no CoOwn team, no audit entry');
+  assert.deepEqual(audit.entries[0].details, { from: 'To Do', to: 'Done', method: 'bulk' });
+  assert.deepEqual(await auditActions('10001'), ['completed'], 'logged without a CoOwn team too');
 });
 
 test('bulk Done shows the CoOwn lock message for unfinished items and carries on', async () => {
@@ -654,4 +663,87 @@ test('completion of a project counts top-level and all work items', async () => 
 test('completion without a key asks which item or project', async () => {
   assert.match(await index.getCompletionAction({}), /which work item/);
   assert.match(await index.getCompletionAction({ issueKey: 'DEMO-99' }), /cannot view it/);
+});
+
+// ---------- Completion log (2.7.0) ----------
+const statusEvent = (id, from, to, extra = {}) => ({
+  issue: { id, key: `DEMO-${Number(id) - 10000}`, fields: { summary: `Summary ${id}`, project: PROJECT } },
+  atlassianId: 'alice',
+  selfGenerated: false,
+  changelog: { items: [{ field: 'status', fieldId: 'status', from, fromString: STATUSES[from]?.name, to, toString: STATUSES[to].name }] },
+  ...extra,
+});
+const projectLog = () => store.get('donelog:500') || [];
+
+test('a manual move into done and back out is logged, with who, from and to', async () => {
+  await index.onIssueUpdated(statusEvent('10003', '2', '3'));
+  await index.onIssueUpdated(statusEvent('10003', '3', '1'));
+  const audit = await readAudit('10003');
+  assert.deepEqual(audit.entries.map((e) => [e.action, e.actor, e.details.from, e.details.to, e.details.method]), [
+    ['reopened', 'alice', 'Done', 'To Do', 'manual'],
+    ['completed', 'alice', 'In Progress', 'Done', 'manual'],
+  ]);
+  assert.equal(audit.verification.ok, true, 'the entries are part of the hash chain');
+  assert.deepEqual(projectLog().map((e) => [e.key, e.kind]), [['DEMO-3', 'reopened'], ['DEMO-3', 'completed']]);
+});
+
+test('status moves that do not cross the done line, other fields and our own events are not logged', async () => {
+  await index.onIssueUpdated(statusEvent('10003', '1', '2'));
+  await index.onIssueUpdated(statusEvent('10003', '2', '3', { selfGenerated: true }));
+  await index.onIssueUpdated({ ...statusEvent('10003', '2', '3'), changelog: { items: [{ field: 'summary', fieldId: 'summary' }] } });
+  assert.deepEqual(projectLog(), []);
+});
+
+test('a move by an app or automation account is logged as automation', async () => {
+  world.accountTypes.robot = 'app';
+  await index.onIssueUpdated(statusEvent('10003', '1', '3', { atlassianId: 'robot' }));
+  assert.equal(projectLog()[0].method, 'automation');
+  assert.equal(projectLog()[0].actor, 'robot');
+});
+
+test('a bulk move is logged once even when Jira also sends the event', async () => {
+  await page('bulkStatus', { keys: ['DEMO-3'], target: 'done' });
+  await index.onIssueUpdated(statusEvent('10003', '1', '3'));
+  assert.deepEqual(projectLog().map((e) => e.method), ['bulk']);
+  assert.ok(!store.has('donemark:10003'), 'the mark is used up');
+});
+
+test('the cascade logs each child with the person who closed the parent', async () => {
+  store.set('team:10002', soloTeam('bob', 100));
+  await deliver(closeEvent());
+  assert.deepEqual(projectLog().map((e) => [e.key, e.actor, e.method]).reverse(), [
+    ['DEMO-4', 'alice', 'cascade'], ['DEMO-2', 'alice', 'cascade'], ['DEMO-3', 'alice', 'cascade'],
+  ]);
+});
+
+test('an admin closing an unfinished item directly is logged as admin force close', async () => {
+  world.projectAdmins = ['alice'];
+  store.set('team:10003', soloTeam('bob', 10));
+  const verdict = await index.validateCompletion({ issue: { id: '10003', key: 'DEMO-3' }, user: { accountId: 'alice' } });
+  assert.equal(verdict.result, true);
+  await index.onIssueUpdated(statusEvent('10003', '1', '3'));
+  assert.equal(projectLog()[0].method, 'admin_force');
+  assert.equal(projectLog()[0].actor, 'alice');
+});
+
+test('the Log tab shows only items the viewer can see, newest first, with a filter', async () => {
+  await index.onIssueUpdated(statusEvent('10002', '1', '3'));
+  await index.onIssueUpdated(statusEvent('10003', '1', '3'));
+  await index.onIssueUpdated(statusEvent('10003', '3', '1'));
+  world.hidden = ['10002'];
+  const all = await page('getDoneLog', { kind: 'all' });
+  assert.deepEqual(all.data.entries.map((e) => [e.key, e.kind, e.actorName]), [['DEMO-3', 'reopened', 'ALICE'], ['DEMO-3', 'completed', 'ALICE']]);
+  const reopened = await page('getDoneLog', { kind: 'reopened' });
+  assert.equal(reopened.data.entries.length, 1);
+  assert.ok(!Object.keys(index.workloadHandler).some((n) => /delete|clear|edit/i.test(n) && /log/i.test(n)), 'no way to change the log');
+});
+
+test('Rovo can tell who closed an item and what was closed in a project', async () => {
+  await index.onIssueUpdated(statusEvent('10003', '1', '3'));
+  const item = await index.getDoneLogAction({ issueKey: 'DEMO-3' });
+  assert.equal(item.entries[0].by, 'ALICE');
+  assert.equal(item.entries[0].kind, 'completed');
+  assert.equal(item.intact, true);
+  const project = await index.getDoneLogAction({ projectKey: 'DEMO' });
+  assert.equal(project.entries[0].issueKey, 'DEMO-3');
 });

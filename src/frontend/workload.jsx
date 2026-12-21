@@ -24,6 +24,7 @@ import ForgeReconciler, {
 import { invoke } from '@forge/bridge';
 import { Tasks } from './tasks.jsx';
 import { Settings } from './settings.jsx';
+import { DoneLog } from './donelog.jsx';
 
 const tabBody = xcss({ paddingTop: 'space.150', width: '100%' });
 
@@ -138,6 +139,7 @@ function App() {
         <Tab>Tasks</Tab>
         <Tab>Workload</Tab>
         <Tab>Settings</Tab>
+        <Tab>Log</Tab>
       </TabList>
       <TabPanel>
         <Box xcss={tabBody}>
@@ -152,6 +154,11 @@ function App() {
       <TabPanel>
         <Box xcss={tabBody}>
           <Settings />
+        </Box>
+      </TabPanel>
+      <TabPanel>
+        <Box xcss={tabBody}>
+          <DoneLog />
         </Box>
       </TabPanel>
     </Tabs>

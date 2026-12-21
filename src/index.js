@@ -8,6 +8,7 @@ import * as tasks from './tasks-service.js';
 import * as screens from './screens-service.js';
 import * as bulk from './bulk-service.js';
 import * as completion from './completion-service.js';
+import * as donelog from './donelog-service.js';
 import { describeResult } from './core/screens.js';
 import { loadTeam, loadSettings, loadBypass, appendAudit } from './store.js';
 import { bypassValid } from './core/bypass.js';
@@ -88,6 +89,10 @@ workload.define(
   ),
 );
 workload.define(
+  'getDoneLog',
+  safe(async ({ payload, context }) => donelog.projectLog(context.extension.project.id, payload?.kind || 'all', 100)),
+);
+workload.define(
   'getSettings',
   safe(async ({ context }) => tasks.readSettings(context.extension.project.id)),
 );
@@ -137,6 +142,8 @@ export async function validateCompletion(args) {
         action: 'admin_force_close',
         details: { unfinished: state.pending, needsReview: state.needsReview },
       });
+      // The move itself is logged by the trigger once it happens; this says how.
+      await donelog.markAllowedMove(args.issue.id, 'admin_force', actorId);
       return { result: true };
     }
     const names = await jira.displayNames(state.pending);
@@ -170,6 +177,12 @@ export async function onAssigned(event) {
 const cascadeQueue = new Queue({ key: 'coown-cascade' });
 
 export async function onIssueUpdated(event) {
+  // The completion log comes first and on its own: a failure there must not stop the cascade.
+  try {
+    await donelog.handleEvent(event);
+  } catch (e) {
+    console.error('CoOwn completion log failed', e.message);
+  }
   const request = await cascade.acceptEvent(event);
   if (request) await cascadeQueue.push({ body: request });
 }
@@ -263,6 +276,27 @@ export async function getCompletionAction(payload) {
     const hereProject = String(ctx.jira?.projectKey || ctx.projectKey || '').trim().toUpperCase();
     if (hereProject) return await completion.forProject(hereProject);
     return 'Please tell me which work item (for example ABC-123) or project key to look at.';
+  } catch (e) {
+    return errorText(e);
+  }
+}
+
+export async function getDoneLogAction(payload) {
+  try {
+    const ctx = payload.context || {};
+    const issueKey = String(payload.issueKey || '').trim().toUpperCase() || (!payload.projectKey && issueKeyFrom(payload));
+    if (issueKey) {
+      const issue = await jira.getIssue(issueKey, 'summary,status'); // as user: fails if they cannot see it
+      return { issueKey: issue.key, summary: issue.fields.summary, status: issue.fields.status?.name, ...(await donelog.issueLog(issue.id, 20)) };
+    }
+    const projectKey = String(payload.projectKey || ctx.jira?.projectKey || ctx.projectKey || '').trim().toUpperCase();
+    if (!projectKey) return 'Please tell me which work item (for example ABC-123) or project key to look at.';
+    const project = await jira.getProject(jira.userClient(), projectKey); // as user: fails if they cannot see it
+    const { entries } = await donelog.projectLog(project.id, 'all', 30);
+    return {
+      projectKey,
+      entries: entries.map((e) => ({ at: e.at, issueKey: e.key, summary: e.summary, kind: e.kind, by: e.actorName, from: e.from, to: e.to, method: e.method })),
+    };
   } catch (e) {
     return errorText(e);
   }

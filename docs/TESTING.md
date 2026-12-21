@@ -71,6 +71,14 @@ Project sidebar → **Apps → CoOwn → Tasks** lists the project's top-level w
 
 Each item moves as you, through its own workflow, so Jira permissions and the CoOwn completion lock still apply. At most 50 items at a time. Moving a parent to Done this way also closes its children (section 6).
 
+### Completion log
+
+1. Move any work item to *Done*, then back to *To Do*.
+2. Open its CoOwn panel → **Activity**. Two lines appear, for example `alice completed (In Progress → Done) · manual` and `alice reopened (Done → To Do) · manual`. They are part of the verified hash chain.
+3. Project sidebar → **Apps → CoOwn → Log** lists the last 100 entries of the project with time, work item, action, person, from → to and how. **Show** filters to Completed or Reopened.
+
+Moves made in bulk, by the cascade, by an admin force close or by an app or automation rule are logged too, each with its own *How*. Only items you can view are listed. There is no way to edit or delete an entry.
+
 ## 6. Close child items with the parent
 
 1. Take a work item with open sub-tasks (or an epic with open children).
@@ -117,17 +125,19 @@ Open Rovo chat, choose the agent **CoOwn Coordinator**, and ask for example:
 - "Add &lt;name&gt; as a reviewer on &lt;KEY&gt;"
 - "Who has the most CoOwn workload right now?"
 - "How complete is DEMO-1?" or "How complete is the DEMO project?"
+- "Who closed DEMO-3?" or "What was closed in DEMO today?"
 
 The agent uses the same permission checks as the panel. It will not add someone who cannot view the work item.
 
 ## 9. MCP tools
 
-The four read actions are also published as MCP tools (`rovo:mcp`, server name **CoOwn**):
+The five read actions are also published as MCP tools (`rovo:mcp`, server name **CoOwn**):
 
 | Tool | Returns |
 |---|---|
 | `coown-get-team` | Team, shares, progress, review state and mini note of a work item |
 | `coown-get-completion` | Completion percentage of a work item (child items done, CoOwn progress) or a project (top-level and all items done, average CoOwn progress) |
+| `coown-get-done-log` | Who completed or reopened a work item, or the latest entries of a project, with from → to and how |
 | `coown-get-workload` | Open co-owned load per person in a project |
 | `coown-suggest` | Suggested co-owners with reasons |
 

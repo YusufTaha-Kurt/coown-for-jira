@@ -10,6 +10,7 @@ import * as C from './core/cascade.js';
 import { completionState } from './core/model.js';
 import { makeBypass } from './core/bypass.js';
 import { loadSettings, loadTeam, appendAudit, setBypass, clearBypass } from './store.js';
+import * as donelog from './donelog-service.js';
 
 /** The parent and its project settings, if it is (still) done and the project has the feature on. */
 async function eligibleParent(issueId) {
@@ -44,12 +45,23 @@ async function accessFor(item, actorId, force) {
   return C.accessProblem({ canView, canTransition });
 }
 
-async function closeOne(item, statusName) {
+/** log: { actor, method, projectId } for the completion log. */
+async function closeOne(item, statusName, log) {
   try {
     const choice = C.chooseDoneTransition(await jira.getTransitions(item.id), statusName);
     if (choice.reason) return { key: item.key, outcome: 'skipped', reason: choice.reason };
-    // Workflow validators still apply here, including CoOwn's own "all co-owners finished".
-    await jira.doTransition(item.id, choice.transition.id);
+    await donelog.markOwnMove(item.id, log.method, log.actor);
+    try {
+      // Workflow validators still apply here, including CoOwn's own "all co-owners finished".
+      await jira.doTransition(item.id, choice.transition.id);
+    } catch (e) {
+      await donelog.clearMark(item.id);
+      throw e;
+    }
+    await donelog.recordOwnMove(
+      { id: item.id, key: item.key, summary: item.summary, projectId: log.projectId },
+      { actor: log.actor, method: log.method, fromStatus: item.status || { name: '', statusCategory: { key: 'new' } }, toStatus: choice.transition.to },
+    );
     return { key: item.key, outcome: 'closed' };
   } catch (e) {
     if (!(e instanceof jira.JiraError)) console.error('CoOwn cascade error', e);
@@ -58,13 +70,13 @@ async function closeOne(item, statusName) {
 }
 
 /** Close one child in force mode: the validator is told to let this transition through. */
-async function forceCloseOne(item, statusName, actorId, parentKey) {
+async function forceCloseOne(item, statusName, actorId, parentKey, projectId) {
   const team = await loadTeam(item.id);
   const state = completionState(team);
   await setBypass(item.id, makeBypass(actorId, parentKey));
   let result;
   try {
-    result = await closeOne(item, statusName);
+    result = await closeOne(item, statusName, { actor: actorId, method: state.complete ? 'cascade' : 'admin_force', projectId });
   } finally {
     await clearBypass(item.id);
   }
@@ -100,7 +112,14 @@ export async function cascadeDone({ issueId, actorId }) {
   for (const item of C.deepestFirst(items)) {
     const problem = await accessFor(item, actorId, force);
     if (problem) results.push({ key: item.key, ...problem });
-    else results.push(force ? await forceCloseOne(item, statusName, actorId, parent.key) : await closeOne(item, statusName));
+    else {
+      const projectId = parent.fields.project.id;
+      results.push(
+        force
+          ? await forceCloseOne(item, statusName, actorId, parent.key, projectId)
+          : await closeOne(item, statusName, { actor: actorId, method: 'cascade', projectId }),
+      );
+    }
   }
 
   const summary = C.summarize(results);

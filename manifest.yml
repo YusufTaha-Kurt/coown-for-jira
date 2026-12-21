@@ -148,6 +148,27 @@ modules:
           required: false
           description: The Jira project key, for example ABC. Used when no work item key
             is given.
+    - key: coown-get-done-log
+      name: Get completion log
+      function: action-done-log-fn
+      actionVerb: GET
+      description: Returns who completed or reopened Jira work items, when, from which
+        status to which, and how (manually, in bulk, with its parent, by an admin
+        force close, or by an app or automation). Give a work item key for that
+        item's history, or a project key for the latest entries of the project.
+        Use it to answer "who closed ABC-12?".
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ABC-123.
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example ABC. Used when no work item key
+            is given.
     - key: coown-suggest
       name: Suggest co-owners
       function: action-suggest-fn
@@ -200,6 +221,7 @@ modules:
       actions:
         - coown-get-team
         - coown-get-completion
+        - coown-get-done-log
         - coown-get-workload
         - coown-suggest
         - coown-add
@@ -210,6 +232,7 @@ modules:
       tools:
         - coown-get-team
         - coown-get-completion
+        - coown-get-done-log
         - coown-get-workload
         - coown-suggest
 
@@ -238,6 +261,8 @@ modules:
       handler: index.getTeamAction
     - key: action-completion-fn
       handler: index.getCompletionAction
+    - key: action-done-log-fn
+      handler: index.getDoneLogAction
     - key: action-workload-fn
       handler: index.getWorkloadAction
     - key: action-suggest-fn
