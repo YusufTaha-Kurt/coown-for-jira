@@ -1,0 +1,256 @@
+modules:
+  jira:issuePanel:
+    - key: coown-panel
+      resource: panel
+      resolver:
+        function: panel-fn
+      render: native
+      title: CoOwn team
+      icon: resource:assets;icon.svg
+
+  jira:projectPage:
+    - key: coown-workload
+      resource: workload
+      resolver:
+        function: workload-fn
+      render: native
+      title: CoOwn
+      icon: resource:assets;icon.svg
+
+  # Mirror of the team on the issue, so people can search with JQL:
+  #   coownMember = currentUser() AND coownComplete = no
+  jira:entityProperty:
+    - key: coown-index
+      entityType: issue
+      propertyKey: coown
+      values:
+        - path: members
+          type: user
+          searchAlias: coownMember
+        - path: responsible
+          type: user
+          searchAlias: coownResponsible
+        - path: reviewers
+          type: user
+          searchAlias: coownReviewer
+        - path: memberCount
+          type: number
+          searchAlias: coownCount
+        - path: progress
+          type: number
+          searchAlias: coownProgress
+        - path: complete
+          type: string
+          searchAlias: coownComplete
+
+  jira:customField:
+    - key: coown-mini-note
+      name: Mini note
+      description: Short reminder of what this work item is for (max 140 characters)
+      type: string
+      # No edit resource: Jira's own text editor is used on the create screen and in the issue.
+      validation:
+        expression: value == null || value.length <= 140
+        errorMessage: A mini note can have at most 140 characters.
+      view:
+        resource: mini-note
+        render: native
+        experience:
+          - issue-view
+
+  jira:workflowValidator:
+    - key: coown-completion-validator
+      name: CoOwn - all co-owners finished
+      description: Blocks the transition until every CoOwn co-owner reports 100% and,
+        if the item has reviewers, one of them approved.
+      function: validate-fn
+      projectTypes:
+        - company-managed
+        - team-managed
+
+  trigger:
+    - key: coown-assignee-sync
+      function: assigned-fn
+      events:
+        - avi:jira:assigned:issue
+    - key: coown-cascade-trigger
+      function: updated-fn
+      events:
+        - avi:jira:updated:issue
+      filter:
+        ignoreSelf: true
+    - key: coown-installed-trigger
+      function: installed-fn
+      events:
+        - avi:forge:installed:app
+        - avi:forge:upgraded:app
+    - key: coown-project-created-trigger
+      function: project-created-fn
+      events:
+        - avi:jira:created:project
+
+  consumer:
+    - key: coown-cascade-consumer
+      queue: coown-cascade
+      function: cascade-fn
+    - key: coown-screens-consumer
+      queue: coown-screens
+      function: screens-fn
+
+  action:
+    - key: coown-get-team
+      name: Get CoOwn team
+      function: action-team-fn
+      actionVerb: GET
+      description: Returns the CoOwn team of a Jira work item - who is responsible,
+        contributors and reviewers, each person's share and progress, and
+        whether the item is ready to close, and its mini note (a short reminder of
+        what the item is for).
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ABC-123. Leave empty to use the
+            work item currently open.
+    - key: coown-get-workload
+      name: Get CoOwn workload
+      function: action-workload-fn
+      actionVerb: GET
+      description: Returns how much open co-owned work each person has in a Jira
+        project (items, responsible-for count, pending reviews, remaining load).
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: false
+          description: The Jira project key, for example ABC. Leave empty to use the
+            current project.
+    - key: coown-suggest
+      name: Suggest co-owners
+      function: action-suggest-fn
+      actionVerb: GET
+      description: Suggests people to add as co-owners of a Jira work item, based on
+        who resolved similar work in the project recently and who has the least
+        open CoOwn load. Only people who can view the item are suggested.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ABC-123. Leave empty to use the
+            work item currently open.
+    - key: coown-add
+      name: Add co-owner
+      function: action-add-fn
+      actionVerb: UPDATE
+      description: Adds a person to the CoOwn team of a Jira work item as contributor
+        or reviewer. CoOwn refuses people who cannot view the item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key, for example ABC-123. Leave empty to use the
+            work item currently open.
+        person:
+          title: Person
+          type: string
+          required: true
+          description: The person's name, or their Atlassian account ID.
+        role:
+          title: Role
+          type: string
+          required: false
+          description: Either contributor (default) or reviewer.
+
+  rovo:agent:
+    - key: coown-agent
+      name: CoOwn Coordinator
+      icon: resource:assets;icon.svg
+      description: Helps teams share Jira work without losing accountability.
+      prompt: resource:agent;prompt.md
+      conversationStarters:
+        - Who is working on this work item and how far are they?
+        - Who should I add as a co-owner here?
+        - Who has the most open co-owned work in this project?
+      actions:
+        - coown-get-team
+        - coown-get-workload
+        - coown-suggest
+        - coown-add
+
+  rovo:mcp:
+    - key: coown-mcp
+      name: CoOwn
+      tools:
+        - coown-get-team
+        - coown-get-workload
+        - coown-suggest
+
+  function:
+    - key: panel-fn
+      handler: index.panelHandler
+    - key: workload-fn
+      handler: index.workloadHandler
+    - key: validate-fn
+      handler: index.validateCompletion
+    - key: assigned-fn
+      handler: index.onAssigned
+    - key: updated-fn
+      handler: index.onIssueUpdated
+    - key: cascade-fn
+      handler: index.runCascade
+      timeoutSeconds: 600
+    - key: installed-fn
+      handler: index.onAppInstalled
+    - key: project-created-fn
+      handler: index.onProjectCreated
+    - key: screens-fn
+      handler: index.runPlaceMiniNote
+      timeoutSeconds: 600
+    - key: action-team-fn
+      handler: index.getTeamAction
+    - key: action-workload-fn
+      handler: index.getWorkloadAction
+    - key: action-suggest-fn
+      handler: index.suggestAction
+    - key: action-add-fn
+      handler: index.addCoOwnerAction
+
+resources:
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: workload
+    path: src/frontend/workload.jsx
+  - key: mini-note
+    path: src/frontend/mini-note.jsx
+  - key: assets
+    path: static/assets
+  - key: agent
+    path: static/agent
+
+permissions:
+  scopes:
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - storage:app
+    # Only to put the Mini note field on project screens (needs "Administer Jira").
+    - manage:jira-configuration
+    - manage:jira-project
+
+app:
+  runtime:
+    name: nodejs22.x
+    memoryMB: 256
+    architecture: arm64
+  id: ari:cloud:ecosystem::app/f2b6dc9e-5582-4c14-9893-85831c3dfe7b
+  rovo:
+    tag: coown
+    description: Accountable multi-owner Jira work items - team, progress, reviews and workload.
+    keywords:
+      - co-owner
+      - workload
+      - accountability
+      - reviewer

@@ -1,0 +1,23 @@
+{
+  "name": "coown-for-jira",
+  "version": "2.4.0",
+  "description": "CoOwn: accountable multi-owner work items for Jira (Atlassian Forge app, Codegeist 2026)",
+  "private": true,
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test --experimental-test-module-mocks test/*.test.js",
+    "check": "npm test && node scripts/build-check.mjs"
+  },
+  "dependencies": {
+    "@forge/api": "^8.6.0",
+    "@forge/bridge": "^7.5.0",
+    "@forge/events": "^3.0.13",
+    "@forge/kvs": "^2.1.4",
+    "@forge/react": "^12.6.1",
+    "@forge/resolver": "^2.0.2",
+    "react": "^18.3.1"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
