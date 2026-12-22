@@ -54,7 +54,8 @@ export async function suggestCoOwners(issueKey, limit = 5) {
   const [assignable, history, workload, existing] = await Promise.all([
     jira.assignableUsers(issue.key),
     jira.searchIssues(
-      `project = ${jira.jqlString(projectKey)} AND resolved >= -90d AND assignee is not EMPTY ORDER BY resolved DESC`,
+      // Kanban boards often close work without setting a resolution, so Done counts too.
+      `project = ${jira.jqlString(projectKey)} AND (resolved >= -90d OR (statusCategory = Done AND updated >= -90d)) AND assignee is not EMPTY ORDER BY updated DESC`,
       ['assignee', 'labels', 'components'],
       100,
     ),

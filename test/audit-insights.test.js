@@ -117,3 +117,15 @@ test('Atlassian integration accounts are not suggested even with accountType atl
   assert.equal(isSuggestable({ accountType: 'customer', active: true, displayName: 'Max Taylor' }), false);
   assert.equal(isSuggestable({ accountType: 'atlassian', active: false, displayName: 'Max Taylor' }), false);
 });
+
+test('integration accounts with a number after the product name are not suggested', () => {
+  for (const displayName of ['OneAtlassian Bitbucket0', 'OneAtlassian Bitbucket12', 'Jira Automation 2', 'Automation2 for Jira', 'Compass']) {
+    assert.equal(isSuggestable({ accountType: 'atlassian', active: true, displayName }), false, displayName);
+  }
+  for (const displayName of ['Abbot Lee', 'Robotham', 'Jiran Park', 'Loomis Grant', 'Compassi Ada']) {
+    assert.equal(isSuggestable({ accountType: 'atlassian', active: true, displayName }), true, displayName);
+  }
+  for (const accountType of ['app', 'customer', undefined]) {
+    assert.equal(isSuggestable({ accountType, active: true, displayName: 'Abbot Lee' }), false, String(accountType));
+  }
+});

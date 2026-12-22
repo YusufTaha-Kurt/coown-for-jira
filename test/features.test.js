@@ -86,6 +86,7 @@ async function handle(as, path, init = {}) {
     return response(200, [
       user('b1', 'config-fy26-bot'), user('a1', 'Automation for Jira', 'app'), user('c1', 'Portal Customer', 'customer'),
       user('g1', 'Gone Person', 'atlassian', false), user('bob', 'Bob Abbott'), user('carol', 'Carol'),
+      user('bb0', 'OneAtlassian Bitbucket0'),
     ]);
   }
   if (p === '/rest/api/3/mypermissions') {
@@ -394,6 +395,8 @@ test('co-owner suggestions leave out bots, apps, customers and inactive people',
   assert.deepEqual(fromRovo.suggestions.map((s) => s.name).sort(), ['Bob Abbott', 'Carol']);
   const fromPanel = await index.panelHandler.suggest({ context: { accountId: 'alice', extension: { issue: { id: '10001', key: 'DEMO-1' } } } });
   assert.deepEqual(fromPanel.data.suggestions.map((s) => s.displayName).sort(), ['Bob Abbott', 'Carol']);
+  const history = world.searches.find((s) => /assignee is not EMPTY/.test(s.jql));
+  assert.match(history.jql, /\(resolved >= -90d OR \(statusCategory = Done AND updated >= -90d\)\)/);
 });
 
 test('the Rovo getTeam action includes the mini note', async () => {

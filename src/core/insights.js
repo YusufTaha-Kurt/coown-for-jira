@@ -19,10 +19,12 @@ export function looksLikeBot(user) {
 /**
  * Integration accounts that Atlassian creates for its own products ("OneAtlassian Bitbucket",
  * "Statuspage for Jira", "Automation for Jira") can carry accountType "atlassian" too.
- * They are named after a product, which no person is.
+ * They are named after a product, which no person is. Jira adds a digit when a name is
+ * taken twice ("OneAtlassian Bitbucket0", "Jira Automation 2"), so trailing digits are
+ * allowed; other letters are not, so "Jiran" and "Loomis" stay people.
  */
 const TOOL_ACCOUNT =
-  /\b(atlassian|jira|confluence|bitbucket|opsgenie|statuspage|trello|loom|automation|integration|github|gitlab|slack)\b/i;
+  /\b(atlassian|oneatlassian|jira|confluence|bitbucket|opsgenie|statuspage|trello|loom|compass|automation|integration|github|gitlab|slack)\d*\b/i;
 
 /** Candidates for suggestions: real, active people only. */
 export function isSuggestable(user) {

@@ -24,7 +24,7 @@ Jira allows a single assignee. The request for multiple assignees (JRACLOUD-6158
 - **CoOwn Coordinator** Rovo agent: team status, completion percentage of a work item or project, who closed what, co-owner suggestions (similar resolved work + current load), workload, and adding people with the same checks.
 
 ## How we built it
-Forge with UI Kit: `jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator` (Forge function), `trigger` ×4 (assignee sync, cascade complete, app installed/upgraded, project created), `consumer` ×2 (Forge async events for long jobs), `action` ×6, `rovo:agent`, `rovo:mcp`. Forge KVS is the source of truth; an issue property mirrors searchable fields for JQL. `asUser()` for everything done on a person's behalf, `asApp()` only for app data and for checking another person's access. Runs on Atlassian: no remotes, no egress. 126 automated tests run against a fake Jira and fake storage.
+Forge with UI Kit: `jira:issuePanel`, `jira:projectPage`, `jira:customField`, `jira:entityProperty`, `jira:workflowValidator` (Forge function), `trigger` ×4 (assignee sync, cascade complete, app installed/upgraded, project created), `consumer` ×2 (Forge async events for long jobs), `action` ×6, `rovo:agent`, `rovo:mcp`. Forge KVS is the source of truth; an issue property mirrors searchable fields for JQL. `asUser()` for everything done on a person's behalf, `asApp()` only for app data and for checking another person's access. Runs on Atlassian: no remotes, no egress. 127 automated tests run against a fake Jira and fake storage.
 
 ## Challenges
 - Keeping Responsible and Assignee in sync in both directions without loops (we save first, then update Jira, and ignore self-generated events).
